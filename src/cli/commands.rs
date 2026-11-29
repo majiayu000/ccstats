@@ -58,7 +58,7 @@ pub(crate) enum Commands {
     Project,
     /// Show usage by estimated 5-hour session windows
     ///
-    /// Windows are inferred from local logs (ccusage-style activity-driven).
+    /// Windows are inferred from local activity in the logs.
     /// This is not an official Anthropic billing reset.
     Blocks,
     /// Show usage split by serving endpoint (native Anthropic vs proxy)

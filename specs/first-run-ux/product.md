@@ -10,7 +10,7 @@ Child issues: #164 F1, #165 F2, #166 F3, #167 F4, #168 F5.
 
 ccstats 在 v0.5.2 已经是 29 源本地账本 + CLI + SDK + 桌面，但第一次运行仍默认 Claude。没有 Claude 日志的用户看到空表；Cursor / Codex 用户必须先读 README。默认输出是宽表，没有一句能带走的结论。Cursor 授权要手贴 cookie。额度散落在 `quota`（只属于 Codex）和 `blocks`（Claude 语义）里。
 
-竞品（ccusage、CodeBurn、Tokscale、CodexBar、Claude-Code-Usage-Monitor）把「本机有什么就出什么」和「还剩多少额度」做成了默认路径。ccstats 的会计正确性没有进入这 30 秒。
+竞品（CodeBurn、Tokscale、CodexBar、Claude-Code-Usage-Monitor）把「本机有什么就出什么」和「还剩多少额度」做成了默认路径。ccstats 的会计正确性没有进入这 30 秒。
 
 ## 目标
 

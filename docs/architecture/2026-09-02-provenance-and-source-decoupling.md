@@ -159,7 +159,7 @@ Order is dependency, not “all at once”. Parallel is allowed for slices that 
 | 2 | Expose 1h cache creation tokens | `sdk.rs` `TokenBreakdown`, `output/json.rs`, `output/csv.rs`, tests | independent of 1 | Additive JSON field; `cache_creation` still inclusive |
 | 3 | All-source token totals use real provenance only | `app.rs` all-source path, aggregator/output helpers, tests | 0 | Fixture: real + estimated-proxy; default tokens exclude proxy |
 | 4 | `define_sources!` inventory | `source/inventory.rs`, `sdk.rs`, `registry.rs` | 1–3 merged | Park until 1–3 are green; high blast radius |
-| Park | Rolling 5h billing blocks | `core/aggregator.rs` | Product call | Do not merge without an explicit “match ccusage” decision |
+| Park | Rolling 5h billing blocks | `core/aggregator.rs` | Product call | Requires an explicit product decision on activity-based windows |
 | Park | CLI `this-week` vs `weekly` rename | CLI + SDK | Breaking UX | Docs-only clarification until then |
 
 ## Risks and mitigations
