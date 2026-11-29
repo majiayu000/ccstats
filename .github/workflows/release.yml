@@ -27,6 +27,17 @@ jobs:
       - name: Package dry run
         run: cargo publish --dry-run --locked
 
+      - name: Generate license notices
+        run: |
+          cargo install cargo-about --locked --features cli --version 0.9.3
+          cargo about generate --locked about.hbs -o THIRD_PARTY_NOTICES.md
+
+      - name: Upload license notices
+        uses: actions/upload-artifact@v7
+        with:
+          name: license-notices
+          path: THIRD_PARTY_NOTICES.md
+
   publish:
     name: Publish crate
     needs: [preflight, build, desktop]
@@ -87,11 +98,18 @@ jobs:
         if: matrix.target != 'aarch64-unknown-linux-gnu'
         run: cargo build --release --target ${{ matrix.target }}
 
+      - name: Download license notices
+        uses: actions/download-artifact@v8
+        with:
+          name: license-notices
+          path: target/${{ matrix.target }}/release
+
       - name: Package (Unix)
         if: runner.os != 'Windows'
         run: |
+          cp LICENSE target/${{ matrix.target }}/release/
           cd target/${{ matrix.target }}/release
-          tar czvf ../../../ccstats-${{ matrix.target }}.tar.gz ccstats
+          tar czvf ../../../ccstats-${{ matrix.target }}.tar.gz ccstats LICENSE THIRD_PARTY_NOTICES.md
           cd ../../..
           if command -v shasum >/dev/null 2>&1; then
             shasum -a 256 ccstats-${{ matrix.target }}.tar.gz > ccstats-${{ matrix.target }}.tar.gz.sha256
@@ -102,8 +120,9 @@ jobs:
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: |
+          Copy-Item LICENSE target/${{ matrix.target }}/release/
           cd target/${{ matrix.target }}/release
-          7z a ../../../ccstats-${{ matrix.target }}.zip ccstats.exe
+          7z a ../../../ccstats-${{ matrix.target }}.zip ccstats.exe LICENSE THIRD_PARTY_NOTICES.md
           cd ../../..
           $checksum = (Get-FileHash ccstats-${{ matrix.target }}.zip -Algorithm SHA256).Hash.ToLower() + "  ccstats-${{ matrix.target }}.zip`n"
           [IO.File]::WriteAllText((Join-Path $PWD "ccstats-${{ matrix.target }}.zip.sha256"), $checksum, [Text.Encoding]::ASCII)
