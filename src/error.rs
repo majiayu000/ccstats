@@ -19,7 +19,7 @@ pub(crate) enum AppError {
 
 #[derive(Debug, Error)]
 pub(crate) enum JqError {
-    #[error("jq not found. Please install jq to use --jq option.")]
+    #[error("`--jq` needs the jq executable on PATH; install jq or run without `--jq`.")]
     NotFound,
 
     #[error("Failed to run jq: {0}")]
@@ -73,7 +73,7 @@ mod tests {
     fn jq_error_not_found() {
         assert_eq!(
             JqError::NotFound.to_string(),
-            "jq not found. Please install jq to use --jq option."
+            "`--jq` needs the jq executable on PATH; install jq or run without `--jq`."
         );
     }
 
