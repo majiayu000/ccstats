@@ -55,7 +55,7 @@
 
 - Evidence: `src/core/aggregator.rs:237-249` uses `hour() / 5 * 5`. CLI copy still says “5-hour billing blocks”.
 - Fact: Windows start at local 00:00 / 05:00 / 10:00 / 15:00 / 20:00.
-- Impact: Numbers will not match Claude Code `/cost` or ccusage rolling windows.
+- Impact: Clock-aligned totals can differ from Claude Code `/cost` and activity-based window totals.
 - Confidence: High that the algorithm is not Anthropic billing; **parked** as a product decision (rename vs reimplement).
 - Suggested fix: Either rename the command to clock windows, or implement gap-based rolling 5h windows with fixtures. Do not ship a silent algorithm swap.
 
@@ -105,7 +105,7 @@
 
 | Item | Why parked |
 |---|---|
-| Rolling Anthropic billing blocks (H2 implementation) | Needs an explicit product choice vs ccusage |
+| Rolling Anthropic billing blocks (H2 implementation) | Needs an explicit product choice on activity-based windows |
 | Full 200-line file split of `sdk.rs` / `app.rs` | Unrelated churn; decouple via inventory first |
 | Cursor cross-database dedup | Cursor on `main` now has a usage-API client; re-audit after that path is stable |
 | Codex `--codex-scope` session_meta ordering | Lives on the uncommitted `codex/provider-algorithm-audit` worktree, not `main` |

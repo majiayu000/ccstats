@@ -37,7 +37,6 @@
 | 项目 | 提交 | 主要用途 |
 |---|---|---|
 | [Tokscale](https://github.com/junhoyeo/tokscale/tree/cf9f0b3453249649be8c0634bd74080c062ac3bc) | `cf9f0b3` | 广泛的数据源发现、parser 和 fixture |
-| [ccusage](https://github.com/ccusage/ccusage/tree/033d25ee38a5945370fe6deae9155ad314c26ee8) | `033d25e` | Claude Code 和 OpenCode 的成熟本地统计 |
 | [CodexBar](https://github.com/steipete/CodexBar/tree/efb952e0bf5f92e639959de549952ec73a88b9e9) | `efb952e` | Claude/Codex 本地 cost 与订阅 quota 的边界设计 |
 | [Codeburn](https://github.com/getagentseal/codeburn/tree/6a3fa2d0ceb965baa842354dfcf8dae3eac55a1c) | `6a3fa2d` | 多供应商 per-turn parser 和工具调用信息 |
 | [Tokenleak](https://github.com/ya-nsh/tokenleak/tree/80c6dc0dd0acc241cc532f9a1dbe8cc5078a7c1d) | `80c6dc0` | 多供应商注册表、fixture 和展示层 |
@@ -110,7 +109,6 @@ Tokscale 的 registry 数量适合衡量发现覆盖面，不适合直接衡量�
 | 工具 | 系统边界 | 优点 | 需要警惕的地方 | ccstats 决策 |
 |---|---|---|---|---|
 | Tokscale | 本地日志、价格、提交和前端 profile | 数据源最多，per-client parser 和 fixture 完整 | 覆盖面不等于正确性；Qwen 路径和 cache 语义已落后官方源码 | 适配发现与 fixture，不复制通用壳 |
-| ccusage | Claude/OpenCode 本地历史 | Claude usage、sidechain 和价格处理成熟 | 供应商范围较窄 | Claude 算法的主要交叉证据 |
 | CodexBar | 本地 cost 与在线 quota 分层 | Codex 增量扫描、归档目录和账户边界很强 | Swift 实现和桌面状态层很重，不适合直接移植 | 采用 `archived_sessions` 与 source-boundary 思路 |
 | Codeburn | 多供应商会话和活动分析 | per-turn、工具、命令和用户 prompt 关联丰富 | 部分数据源仍读旧路径；产品数据模型与 ccstats 不同 | 只适配有官方证据的 per-turn 规则 |
 | Tokenleak | 多供应商 usage 与可视化 | registry/fixture 清楚，Gemini 归一化较完整 | Qwen 仍使用旧 chats；部分 parser 把 thoughts 合并到 output | 用于交叉测试，不作为字段语义权威 |
@@ -162,7 +160,7 @@ total = fresh_input + cache_read + cache_write + visible_output + reasoning
 
 | 来源 | 数据路径与算法 | 证据状态 | 结论 |
 |---|---|---|---|
-| Claude Code | `projects/**/*.jsonl` assistant usage；独立 cache 桶；完成消息优先去重；含 sidechain | 已验证 + ccusage/Tokscale/Codeburn 交叉验证 | 核心 token 算法正确；继续保留 source-wide message id 去重 |
+| Claude Code | `projects/**/*.jsonl` assistant usage；独立 cache 桶；完成消息优先去重；含 sidechain | 已验证，并与 Tokscale、Codeburn 交叉核对 | 核心 token 算法正确；继续保留 source-wide message id 去重 |
 | OpenAI Codex | `token_count`；last 优先、total 差分；拆分 cached 与 reasoning | 已验证 + Tokscale/CodexBar 交叉验证 | token 算法正确；遗漏 `archived_sessions`，本轮修复 |
 | Cursor | provider usage events API；token usage 与 `chargedCents` 分开保存 | 实现与 fixture 已验证，endpoint 稳定性未知 | 不再读取 SQLite；保留私有 API 变化风险，不把订阅 `$0` 事件改写成列表价 |
 | Grok | `shell.turn.inference_done` 逐推理 usage；短/长上下文整请求定价；原子 ledger 保存被上游裁剪的事件 | 实现与 fixture 已验证 | 不再使用 context snapshot 代理值；本地日志缺失仍无法恢复 |
@@ -178,7 +176,7 @@ total = fresh_input + cache_read + cache_write + visible_output + reasoning
 
 | 来源 | 数据路径与算法 | 证据状态 | 结论 |
 |---|---|---|---|
-| OpenCode | 当前 SQLite `message` + `session_message`；五个桶已在写入端分离；跨表/跨 channel ID 去重 | 官方源码已验证 + Tokscale/ccusage 交叉验证 | 实现为第 12 个 source；保留项目、reasoning、cache 与正的 recorded cost |
+| OpenCode | 当前 SQLite `message` + `session_message`；五个桶已在写入端分离；跨表/跨 channel ID 去重 | 官方源码已验证，并与 Tokscale 交叉核对 | 实现为第 12 个 source；保留项目、reasoning、cache 与正的 recorded cost |
 | Pi | JSONL assistant + compaction + branch summary；reasoning 属于 output 子集；branch copy 按 entry ID 去重 | 官方源码已验证 + Tokscale fixture 交叉验证 | 实现为第 13 个 source；补上 Tokscale 普通 Pi parser 未统计的 summary usage |
 | GitHub Copilot CLI | OTel file exporter 的 per-request `chat` span；拆分 cache/reasoning inclusive bucket；trace/span 跨文件去重 | 官方文档已验证 + Tokscale current fixture 交叉验证 | 实现为第 14 个 source；不累计 `invoke_agent`，修复 Tokscale cache creation/reasoning 双计 |
 | Goose | schema v15+ `usage_ledger`；逐调用时间/model/cache/cost，join session project | 官方源码已验证 + Tokscale parser 对比 | 实现为第 15 个 source；不使用 session snapshot，不猜 reasoning，只接受 provider-reported cost provenance |

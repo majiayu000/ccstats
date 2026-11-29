@@ -208,13 +208,13 @@ pub(crate) fn format_project_name(path: &str) -> String {
     path.trim_start_matches('-').to_string()
 }
 
-/// Activity-driven 5-hour estimated session window (ccusage `identifySessionBlocks`).
+/// Length of an activity-driven 5-hour estimated session window.
 ///
 /// Inferred from local logs. Not an official Anthropic billing reset.
 const SESSION_WINDOW_MS: i64 = 5 * 60 * 60 * 1000;
 const UTC_HOUR_MS: i64 = 60 * 60 * 1000;
 
-/// Floor a Unix-ms timestamp to the start of its UTC hour (`setUTCMinutes(0,0,0)`).
+/// Floor a Unix-ms timestamp to the start of its UTC hour.
 fn floor_to_utc_hour_ms(timestamp_ms: i64) -> i64 {
     timestamp_ms.div_euclid(UTC_HOUR_MS) * UTC_HOUR_MS
 }
@@ -261,10 +261,10 @@ pub(crate) fn select_active_block(
 
 /// Aggregate entries into activity-driven 5-hour estimated session windows.
 ///
-/// Matches ccusage `identifySessionBlocks` / `floorToHour`: sort by timestamp,
-/// floor the first activity to the UTC hour, lasts 5 hours from that start, and
-/// open a new window when an entry is more than 5 hours after the start **or**
-/// more than 5 hours after the previous entry. Does not emit gap placeholders.
+/// Entries are sorted by timestamp. A window starts at the UTC hour of its first
+/// activity and lasts 5 hours; a new window opens when an entry is more than
+/// 5 hours after the start **or** more than 5 hours after the previous entry.
+/// Does not emit gap placeholders.
 ///
 /// Labels convert the floored UTC start/end independently in `timezone`.
 /// Not an official Anthropic billing reset.

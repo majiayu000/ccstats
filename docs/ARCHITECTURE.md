@@ -434,7 +434,7 @@ Unsupported, because the logs do not bound one model response: `cursor` (usage A
 
 ## Session windows (`blocks`)
 
-`ccstats blocks` groups Claude usage into activity-driven 5-hour estimated session windows (ccusage `identifySessionBlocks` / `floorToHour`):
+`ccstats blocks` groups Claude usage into activity-driven 5-hour estimated session windows:
 
 1. Sort entries by timestamp.
 2. Floor the first activity to the UTC hour; the window lasts 5 hours from that start.

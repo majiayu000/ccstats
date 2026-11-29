@@ -70,7 +70,7 @@ codex mcp add ccstats -- ccstats mcp --offline
 | 需要 | 选择与局限 |
 |---|---|
 | 当前官方额度 | Claude Code `/usage` 是官方来源；ccstats 展示已采集的快照 |
-| 会话和 5 小时窗口用量 | ccusage 有成熟的本地窗口/实时报告；ccstats 也提供 `session` / `blocks` |
+| 会话和 5 小时窗口用量 | `ccstats session` 按会话汇总，`ccstats blocks` 根据本地活动估算 5 小时窗口 |
 | 把 cache、子 agent、压缩、版本放在一起 | `diagnose` 展示本地证据与样本数，不能解释未公开的订阅计费 |
 | 菜单栏界面 | 单独的 [QuotaBar](https://github.com/majiayu000/quotabar)；旧 ccstats desktop 已停止发布 |
 

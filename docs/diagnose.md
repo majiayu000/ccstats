@@ -130,11 +130,9 @@ usage facts. [Privacy details](PRIVACY.md).
 | Tool | Useful for | Where it is stronger / different |
 |---|---|---|
 | Claude Code `/usage` | Current plan usage and rate-limit status | The provider's own status is the source of truth for limits; ccstats cannot replace it |
-| ccusage `blocks` / `session` | Local 5-hour usage blocks, session totals and live tracking | Established report and live-monitoring workflow; `diagnose` adds this project's exact-cohort version samples and explanatory evidence |
 | ccstats `diagnose` | One local evidence report across cache, child files, compactions and versions | No provider billing formula, no diagnosis of unrecorded Claude web/Desktop usage, and no proof of causation |
 
 Sources: [Claude Code command reference](https://code.claude.com/docs/en/commands),
-[ccusage blocks documentation](https://github.com/ccusage/ccusage/blob/main/docs/guide/blocks-reports.md),
 [shared Claude product limits](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work).
 The comparison does not assert that other tools lack every similar feature.
 
