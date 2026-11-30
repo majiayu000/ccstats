@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 - Release archives include `LICENSE` and `THIRD_PARTY_NOTICES.md`, generated from the dependency tree with `cargo about`.
+- Desktop installers ship `LICENSE` and `THIRD_PARTY_NOTICES.md` as app resources, covering the desktop Rust crates and the bundled npm packages and fonts.
 
 ### Changed
 - `--jq` without jq on PATH now says how to fix it: install jq or run without `--jq`.

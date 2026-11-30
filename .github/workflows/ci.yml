@@ -33,6 +33,7 @@ jobs:
           unset GITHUB_REF_NAME
           scripts/check-release.sh
           python3 scripts/stage-desktop-artifacts.py --self-test
+          python3 scripts/npm-notices.py --self-test
 
   coverage:
     name: Coverage
