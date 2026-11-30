@@ -7,3 +7,5 @@
 /desktop/src-tauri/target/
 src/**/CLAUDE.md
 tests/CLAUDE.md
+/THIRD_PARTY_NOTICES.md
+/desktop/THIRD_PARTY_NOTICES.md
