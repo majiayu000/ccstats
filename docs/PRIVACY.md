@@ -33,7 +33,7 @@ usage totals; absent indices simply have no source title.
 | Feature | Endpoint | Data sent |
 |---------|----------|-----------|
 | Pricing refresh | `raw.githubusercontent.com/BerriAI/litellm` | Standard HTTPS request; no session data |
-| Currency conversion | `open.er-api.com` | Requested USD rate catalog; no session data |
+| Currency conversion | `open.er-api.com`, and `allratestoday.com` only when that fails | Requested USD rate catalog; no session data |
 | Cursor Admin usage | `api.cursor.com` | User-supplied API key and requested date range |
 | Cursor dashboard usage | `cursor.com` | User-supplied session token and requested date range |
 
