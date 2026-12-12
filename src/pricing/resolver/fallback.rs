@@ -122,9 +122,17 @@ fn google_pricing(input: f64, output: f64, cache_read: f64) -> ModelPricing {
 }
 
 fn openai_fallback_pricing(model: &str) -> Option<ModelPricing> {
+    if matches_openai_model(model, "gpt-6.3-astra") || matches_openai_model(model, "gpt-6.2-astra")
+    {
+        return Some(with_long_context(openai_pricing_with_cache_write(
+            8e-6, 40e-6, 0.4e-6,
+        )));
+    }
+    let sol =
+        matches_openai_model(model, "gpt-6.2-sol") || matches_openai_model(model, "gpt-6.1-sol");
     Some(if matches_openai_model(model, "gpt-6-astra") {
         with_long_context(openai_pricing_with_cache_write(10e-6, 50e-6, 1e-6))
-    } else if matches_openai_model(model, "gpt-6.1-sol") {
+    } else if sol {
         with_long_context(openai_pricing_with_cache_write(2e-6, 10e-6, 0.1e-6))
     } else if matches_openai_model(model, "gpt-6-sol") {
         with_long_context(openai_pricing_with_cache_write(2e-6, 10e-6, 0.2e-6))
@@ -306,6 +314,22 @@ mod tests {
     #[test]
     fn all_gpt_6_models_have_standard_and_long_context_fallback_rates() {
         let cases = [
+            (
+                "gpt-6.3-astra",
+                [8.0, 40.0, 0.4, 10.0],
+                [16.0, 60.0, 0.8, 20.0],
+            ),
+            (
+                "openai/gpt-6.3-astra-2026-12-11",
+                [8.0, 40.0, 0.4, 10.0],
+                [16.0, 60.0, 0.8, 20.0],
+            ),
+            (
+                "gpt-6.2-astra",
+                [8.0, 40.0, 0.4, 10.0],
+                [16.0, 60.0, 0.8, 20.0],
+            ),
+            ("gpt-6.2-sol", [2.0, 10.0, 0.1, 2.5], [4.0, 15.0, 0.2, 5.0]),
             (
                 "gpt-6-astra",
                 [10.0, 50.0, 1.0, 12.5],

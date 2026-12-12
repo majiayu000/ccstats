@@ -405,14 +405,26 @@ mod tests {
                     .iter()
                     .all(|model| model.estimated_weekly_tokens.is_none())
             );
-            // $0.336 of mixed usage vs $0.48 repriced entirely as Astra.
-            let expected = 202_000.0 * (0.336 * 100.0 / used_pct) / 0.48;
+            // Two requests at $0.08 input + $0.036 cached + $0.04 output each.
+            let expected = 202_000.0 * (0.336 * 100.0 / used_pct) / 0.312;
             assert!((estimate.astra_equivalent_weekly_tokens.unwrap() - expected).abs() < 1e-6);
             assert_ne!(
                 estimate.astra_equivalent_weekly_tokens,
                 Some(estimate.estimated_weekly_tokens)
             );
-            // Upstream 0.8.1 now includes these models in the labeled offline fallback.
+            assert!((estimate.sol_equivalent_weekly_tokens.unwrap() - expected * 4.0).abs() < 1e-5);
+
+            // A catalog override must reprice Sol independently of Astra.
+            let mut custom = db.get_pricing("gpt-6.2-sol").unwrap();
+            custom.cache_read *= 2.0;
+            let override_db = pricing_db_with("gpt-6.2-sol", custom);
+            let changed =
+                estimate_codex_weekly_value_with_pricing(&quota, Some(home.path()), &override_db)
+                    .unwrap();
+            let ratio = changed.sol_equivalent_weekly_tokens.unwrap()
+                / changed.astra_equivalent_weekly_tokens.unwrap();
+            assert!((ratio - 0.312 / 0.096).abs() < 1e-9);
+
             let fallback_estimate = estimate_codex_weekly_value_with_pricing(
                 &quota,
                 Some(home.path()),

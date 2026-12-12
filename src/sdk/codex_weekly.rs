@@ -24,9 +24,12 @@ pub struct CodexWeeklyValueEstimate {
     pub estimated_weekly_value_usd: f64,
     pub observed_tokens: i64,
     pub estimated_weekly_tokens: f64,
-    /// API-price conversion using this device's input/cache/output mix.
+    /// GPT-6.3 Astra API-price conversion using this device's input/cache/output mix.
     /// Does not require a single-model quota span; None means Astra pricing is unavailable.
     pub astra_equivalent_weekly_tokens: Option<f64>,
+    /// GPT-6.2 Sol conversion, independently priced using the same request mix.
+    #[serde(default)]
+    pub sol_equivalent_weekly_tokens: Option<f64>,
     /// Single-model capacities calibrated from this window's local samples.
     pub model_estimates: Vec<CodexModelTokenEstimate>,
     pub valid_entries: i64,
@@ -266,21 +269,23 @@ fn estimate_codex_weekly_value_for_window_with_pricing(
         return Err(CodexWeeklyValueError::NonFiniteEstimate);
     }
 
-    // Reprice the same observed token mix as Astra, including request-level
-    // long-context buckets. Recorded costs belong to the original models and
-    // must not bypass the target model's prices in this conversion.
-    let mut astra_usage = usage.stats.clone();
-    astra_usage.recorded_cost_entries = 0;
-    let astra_cost = calculate_cost(&astra_usage, "gpt-6-astra", pricing_db);
-    let astra_equivalent_weekly_tokens = if astra_cost.is_finite() && astra_cost > 0.0 {
-        let tokens = observed_tokens as f64 * (estimated_weekly_value_usd / astra_cost);
+    // Replay the exact same request mix at each model's standard rates.
+    // Preserve long-context buckets but never reuse another model's recorded costs.
+    let mut replay = usage.stats.clone();
+    replay.recorded_cost_entries = 0;
+    let equivalent = |model: &str| -> Result<Option<f64>, CodexWeeklyValueError> {
+        let cost = calculate_cost(&replay, model, pricing_db);
+        if !cost.is_finite() || cost <= 0.0 {
+            return Ok(None);
+        }
+        let tokens = observed_tokens as f64 * (estimated_weekly_value_usd / cost);
         if !tokens.is_finite() {
             return Err(CodexWeeklyValueError::NonFiniteEstimate);
         }
-        Some(tokens)
-    } else {
-        None
+        Ok(Some(tokens))
     };
+    let astra_equivalent_weekly_tokens = equivalent("gpt-6.3-astra")?;
+    let sol_equivalent_weekly_tokens = equivalent("gpt-6.2-sol")?;
 
     let mut model_estimates: Vec<_> = usage
         .models
@@ -308,6 +313,7 @@ fn estimate_codex_weekly_value_for_window_with_pricing(
         observed_tokens,
         estimated_weekly_tokens,
         astra_equivalent_weekly_tokens,
+        sol_equivalent_weekly_tokens,
         model_estimates,
         valid_entries: usage.valid_entries,
         dedup_skipped_entries: usage.dedup_skipped_entries,
