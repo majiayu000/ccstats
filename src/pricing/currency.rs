@@ -200,9 +200,10 @@ fn load_rate(
         }
     }
 
-    // Unknown currency codes must not trigger requests against a fresh catalog.
+    // A fresh catalog suppresses requests, but an older cache may still
+    // have a usable quote for a code the fresh catalog lacks.
     if offline || fresh_catalog {
-        return None;
+        return stale;
     }
 
     let Some(mut rates) = fetch() else {
@@ -311,6 +312,46 @@ mod tests {
             load_rate("CNY", true, paths, || panic!("offline fetch")),
             Some(7.0)
         );
+    }
+
+    #[test]
+    fn fresh_catalog_does_not_hide_a_stale_quote_in_another_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = dir.path().join("platform.json");
+        let legacy = dir.path().join("legacy.json");
+        let paths = (
+            Some(platform.clone()),
+            vec![platform.clone(), legacy.clone()],
+        );
+        std::fs::write(&legacy, r#"{"CNY":7}"#).unwrap();
+        File::options()
+            .write(true)
+            .open(&legacy)
+            .unwrap()
+            .set_modified(SystemTime::now() - CACHE_TTL - Duration::from_secs(60))
+            .unwrap();
+        let snapshot = |path: &Path| {
+            (
+                std::fs::read(path).unwrap(),
+                std::fs::metadata(path).unwrap().modified().unwrap(),
+            )
+        };
+
+        for (catalog, expected) in [
+            (r#"{"EUR":0.92}"#, 7.0),
+            (r#"{"CNY":0}"#, 7.0),
+            (r#"{"CNY":8}"#, 8.0),
+        ] {
+            std::fs::write(&platform, catalog).unwrap();
+            let before = [snapshot(&platform), snapshot(&legacy)];
+            for offline in [false, true] {
+                let get =
+                    |code| load_rate(code, offline, paths.clone(), || panic!("unexpected fetch"));
+                assert_eq!(get("CNY"), Some(expected), "{catalog}, offline={offline}");
+                assert_eq!(get("ZZZ"), None);
+                assert_eq!([snapshot(&platform), snapshot(&legacy)], before);
+            }
+        }
     }
 
     #[test]
