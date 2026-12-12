@@ -329,7 +329,22 @@ fn assert_rejected_currency(code: &str, cached_rates: Option<&str>) {
 
 #[test]
 fn daily_csv_uses_requested_currency() {
+    assert_daily_csv_currency(None);
+}
+
+#[test]
+fn offline_currency_tries_legacy_cache_if_platform_rate_is_unusable() {
+    for rates in ["{}", r#"{"EUR":0.92}"#, r#"{"CNY":0}"#, r#"{"CNY":-7}"#] {
+        assert_daily_csv_currency(Some(rates));
+    }
+}
+
+fn assert_daily_csv_currency(platform_rates: Option<&str>) {
     let root = unique_temp_dir("daily-csv-currency");
+    let xdg_cache = root.join("xdg-cache");
+    if let Some(rates) = platform_rates {
+        write_file(&xdg_cache.join("ccstats/exchange_rates.json"), rates);
+    }
     write_exchange_rates_cache(&root, r#"{"CNY":7.0}"#);
     let claude_file = root.join(".claude/projects/myproject/session-a.jsonl");
     write_file(
@@ -352,7 +367,7 @@ fn daily_csv_uses_requested_currency() {
             "--until",
             "2026-02-06",
         ],
-        &[("HOME", &root)],
+        &[("HOME", &root), ("XDG_CACHE_HOME", &xdg_cache)],
     );
     assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
 
