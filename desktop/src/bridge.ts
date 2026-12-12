@@ -440,6 +440,11 @@ export function aggregateUsageOverviews(overviews: UsageOverview[]): UsageOvervi
       if (!summary) throw new Error(`${overview.display_name} is missing ${range}`);
       return summary;
     });
+    // Each ledger resolves its own dates, so a single scan can straddle midnight.
+    const { since, until } = sourceSummaries[0];
+    if (sourceSummaries.some((summary) => summary.since !== since || summary.until !== until)) {
+      throw new Error(`All Sources received inconsistent dates for ${range.replace("_", " ")}.`);
+    }
     const tokens: TokenBreakdown = {
       input_tokens: 0,
       output_tokens: 0,
@@ -460,8 +465,8 @@ export function aggregateUsageOverviews(overviews: UsageOverview[]): UsageOvervi
     );
     return {
       range,
-      since: sourceSummaries[0].since,
-      until: sourceSummaries[0].until,
+      since,
+      until,
       currency: overviews[0].currency,
       cost: sumCost(sourceSummaries),
       cost_usd: sumCost(sourceSummaries.map((summary) => ({ cost: summary.cost_usd, tokens: summary.tokens }))),
