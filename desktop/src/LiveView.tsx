@@ -17,8 +17,7 @@ export function useLiveUsage(
   active: boolean,
 ) {
   const [overview, setOverview] = useState<UsageOverview | null>(null);
-  const [baseline, setBaseline] = useState<CostSummary | null>(null);
-  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [start, setStart] = useState<{ scope: string; summary: CostSummary; at: string } | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [monitoring, setMonitoring] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,8 +33,7 @@ export function useLiveUsage(
     setError(null);
     if (resetBaseline) {
       setOverview(null);
-      setBaseline(null);
-      setStartedAt(null);
+      setStart(null);
       setUpdatedAt(null);
     }
     try {
@@ -49,10 +47,12 @@ export function useLiveUsage(
       const now = new Date().toISOString();
       setOverview(next);
       setUpdatedAt(now);
-      if (resetBaseline) {
-        setBaseline(today);
-        setStartedAt(now);
-      }
+      // A scan's day follows the ledger timezone. Never subtract across days,
+      // currencies, or a change in which ledgers contribute to All Sources.
+      const scope = JSON.stringify([selectedSource, [...names].sort(), today.since, today.until, today.currency]);
+      setStart((previous) => !resetBaseline && previous?.scope === scope
+        ? previous
+        : { scope, summary: today, at: now });
     } catch (nextError) {
       if (request === requestId.current) setError(errorMessage(nextError));
     } finally {
@@ -82,8 +82,8 @@ export function useLiveUsage(
 
   return {
     summary: useMemo(() => overview?.summaries.find((summary) => summary.range === "today") ?? null, [overview]),
-    baseline,
-    startedAt,
+    baseline: start?.summary ?? null,
+    startedAt: start?.at ?? null,
     updatedAt,
     monitoring,
     refreshing,

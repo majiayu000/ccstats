@@ -278,7 +278,24 @@ fn debug_reports_unknown_model_pricing_resolution() {
 
 #[test]
 fn invalid_currency_rejects_missing_rate() {
+    assert_rejected_currency("ZZZ", None);
+}
+
+#[test]
+fn invalid_currency_rejects_zero_rate() {
+    assert_rejected_currency("CNY", Some(r#"{"CNY":0}"#));
+}
+
+#[test]
+fn invalid_currency_rejects_negative_rate() {
+    assert_rejected_currency("CNY", Some(r#"{"CNY":-7}"#));
+}
+
+fn assert_rejected_currency(code: &str, cached_rates: Option<&str>) {
     let root = unique_temp_dir("invalid-currency-rejected");
+    if let Some(rates) = cached_rates {
+        write_exchange_rates_cache(&root, rates);
+    }
     let claude_file = root.join(".claude/projects/myproject/session-a.jsonl");
     write_file(
         &claude_file,
@@ -294,7 +311,7 @@ fn invalid_currency_rejects_missing_rate() {
             "--timezone",
             "UTC",
             "--currency",
-            "ZZZ",
+            code,
             "--since",
             "2026-02-06",
             "--until",
@@ -305,7 +322,7 @@ fn invalid_currency_rejects_missing_rate() {
     assert!(!ok, "stdout: {}", String::from_utf8_lossy(&stdout));
 
     let stderr = String::from_utf8(stderr).expect("utf8 stderr");
-    assert!(stderr.contains("Error: failed to load exchange rate for 'ZZZ'"));
+    assert!(stderr.contains(&format!("Error: failed to load exchange rate for '{code}'")));
 
     let _ = fs::remove_dir_all(root);
 }
