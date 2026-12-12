@@ -215,7 +215,7 @@ fn load_rate(
     // Cache usable quotes even on a cold miss, without discarding an older
     // quote on a partial refresh or giving stale values a new timestamp.
     let complete = rate.is_some() && rates.len() == received;
-    let no_loss = stale.is_none()
+    let no_loss = (rate.is_some() || stale.is_none())
         && previous.is_none_or(|old| {
             old.iter()
                 .all(|(key, &value)| !valid_rate(value) || rates.contains_key(key))
@@ -352,6 +352,37 @@ mod tests {
             let saved: HashMap<String, f64> =
                 serde_json::from_reader(File::open(paths.0.unwrap()).unwrap()).unwrap();
             assert_eq!(saved, HashMap::from([("CNY".to_string(), 7.0)]));
+        }
+    }
+
+    #[test]
+    fn stale_cache_reuses_clean_and_lossless_filtered_refreshes() {
+        for (old, refresh) in [
+            (r#"{"CNY":7}"#, r#"{"CNY":8,"GBP":0}"#),
+            // A clean catalog can retire a currency without pinning the old cache.
+            (r#"{"CNY":7,"GBP":0.8}"#, r#"{"CNY":8}"#),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(EXCHANGE_CACHE_FILE);
+            std::fs::write(&path, old).unwrap();
+            let file = File::options().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::now() - CACHE_TTL - Duration::from_secs(60))
+                .unwrap();
+            drop(file);
+            let paths = (Some(path.clone()), vec![path.clone()]);
+            let refreshed = load_rate("CNY", false, paths.clone(), || {
+                serde_json::from_str(refresh).ok()
+            });
+            assert_eq!(refreshed, Some(8.0));
+            for offline in [true, false] {
+                assert_eq!(
+                    load_rate("CNY", offline, paths.clone(), || panic!("repeated fetch")),
+                    Some(8.0)
+                );
+            }
+            let saved: HashMap<String, f64> =
+                serde_json::from_reader(File::open(path).unwrap()).unwrap();
+            assert_eq!(saved, HashMap::from([("CNY".to_string(), 8.0)]));
         }
     }
 
