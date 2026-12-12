@@ -309,6 +309,46 @@ for (const change of ["ledger day", "currency"] as const) {
   });
 }
 
+test("keeps the last Live snapshot when All Sources scans straddle midnight", async ({ page }) => {
+  await page.clock.install();
+  await injectMixedSources(page);
+  await page.goto("/");
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverviews;
+    let scans = 0;
+    bridge.usageOverviews = async (names) => {
+      const scan = scans++;
+      const rows = await original(names);
+      return rows.map((row, index) => {
+        const newDay = scan > 1 || (scan === 1 && index === 1);
+        const day = newDay ? "2026-08-28" : "2026-08-27";
+        return {
+          ...row,
+          summaries: row.summaries.map((summary) => summary.range !== "today" ? summary : {
+            ...summary, since: day, until: day,
+            tokens: { ...summary.tokens, total_tokens: newDay ? 10 * scan : 1_240 },
+          }),
+        };
+      });
+    };
+  });
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole("alert")).toContainText("inconsistent dates for today");
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+  await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+  await page.clock.fastForward(15_000);
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("40");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+  await page.clock.fastForward(15_000);
+  await expect(page.getByTestId("live-token-delta")).toHaveText("+20");
+});
+
 test("rebases Live when All Sources changes membership", async ({ page }) => {
   await page.clock.install();
   await injectMixedSources(page);
