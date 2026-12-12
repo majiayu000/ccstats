@@ -40,16 +40,12 @@ impl CurrencyConverter {
             });
         }
 
-        let rates = load_rates(offline)?;
-        let rate = rates.get(&upper)?;
-        if !rate.is_finite() || *rate <= 0.0 {
-            return None;
-        }
+        let rate = load_rate(&upper, offline, cache_paths(), fetch_rates)?;
         let symbol = currency_symbol(&upper);
 
         Some(Self {
             currency: upper,
-            rate: *rate,
+            rate,
             symbol,
         })
     }
@@ -133,55 +129,26 @@ fn cache_paths() -> (Option<PathBuf>, Vec<PathBuf>) {
     select_exchange_cache_paths(dirs::cache_dir().as_deref(), dirs::home_dir().as_deref())
 }
 
-fn load_cached_rates() -> Option<HashMap<String, f64>> {
-    let (_, read_paths) = cache_paths();
-    for path in read_paths {
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        let Ok(modified) = meta.modified() else {
-            continue;
-        };
-        let Ok(age) = SystemTime::now().duration_since(modified) else {
-            continue;
-        };
-        if age > CACHE_TTL {
-            continue;
-        }
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
-        if let Ok(rates) = serde_json::from_reader(file) {
-            return Some(rates);
-        }
-    }
-    None
+fn is_fresh(file: &File) -> bool {
+    file.metadata()
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|age| age <= CACHE_TTL)
 }
 
-fn load_any_cached_rates() -> Option<HashMap<String, f64>> {
-    let (_, read_paths) = cache_paths();
-    for path in read_paths {
-        let Ok(file) = File::open(&path) else {
-            continue;
-        };
-        if let Ok(rates) = serde_json::from_reader(file) {
-            return Some(rates);
-        }
-    }
-    None
+fn valid_rate(rate: f64) -> bool {
+    rate.is_finite() && rate > 0.0
 }
 
-fn save_cached_rates(rates: &HashMap<String, f64>) {
-    let Some(path) = cache_paths().0 else {
-        return;
-    };
+fn save_cached_rates(path: &Path, rates: &HashMap<String, f64>) {
     if let Some(parent) = path.parent()
         && let Err(e) = std::fs::create_dir_all(parent)
     {
         eprintln!("Warning: failed to create cache dir: {e}");
         return;
     }
-    match File::create(&path) {
+    match File::create(path) {
         Ok(file) => {
             if let Err(e) = serde_json::to_writer(file, rates) {
                 eprintln!("Warning: failed to write exchange rate cache: {e}");
@@ -202,24 +169,64 @@ fn fetch_rates() -> Option<HashMap<String, f64>> {
     Some(parsed.rates)
 }
 
-fn load_rates(offline: bool) -> Option<HashMap<String, f64>> {
-    if offline {
-        return load_any_cached_rates();
+fn load_rate(
+    code: &str,
+    offline: bool,
+    (write_path, read_paths): (Option<PathBuf>, Vec<PathBuf>),
+    fetch: impl FnOnce() -> Option<HashMap<String, f64>>,
+) -> Option<f64> {
+    let mut stale = None;
+    let mut fresh_catalog = false;
+    let mut previous = None;
+    for path in read_paths {
+        let Ok(file) = File::open(&path) else {
+            continue;
+        };
+        let Ok(rates) =
+            serde_json::from_reader::<_, HashMap<String, f64>>(std::io::BufReader::new(&file))
+        else {
+            continue;
+        };
+        let fresh = !offline && is_fresh(&file);
+        fresh_catalog |= fresh;
+        if let Some(rate) = rates.get(code).copied().filter(|&value| valid_rate(value)) {
+            if offline || fresh {
+                return Some(rate);
+            }
+            stale.get_or_insert(rate);
+        }
+        if write_path.as_ref() == Some(&path) {
+            previous = Some(rates);
+        }
     }
 
-    // Try fresh cache first
-    if let Some(rates) = load_cached_rates() {
-        return Some(rates);
+    // Unknown currency codes must not trigger requests against a fresh catalog.
+    if offline || fresh_catalog {
+        return None;
     }
 
-    // Fetch fresh rates
-    if let Some(rates) = fetch_rates() {
-        save_cached_rates(&rates);
-        return Some(rates);
-    }
+    let Some(mut rates) = fetch() else {
+        return stale;
+    };
+    let received = rates.len();
+    rates.retain(|_, value| valid_rate(*value));
+    let rate = rates.get(code).copied();
 
-    // Fall back to any cached data
-    load_any_cached_rates()
+    // Cache usable quotes even on a cold miss, without discarding an older
+    // quote on a partial refresh or giving stale values a new timestamp.
+    let complete = rate.is_some() && rates.len() == received;
+    let no_loss = (rate.is_some() || stale.is_none())
+        && previous.is_none_or(|old| {
+            old.iter()
+                .all(|(key, &value)| !valid_rate(value) || rates.contains_key(key))
+        });
+    if let Some(path) = write_path
+        && !rates.is_empty()
+        && (complete || no_loss)
+    {
+        save_cached_rates(&path, &rates);
+    }
+    rate.or(stale)
 }
 
 #[cfg(test)]
@@ -268,6 +275,134 @@ mod tests {
     fn currency_code_accessor() {
         let conv = CurrencyConverter::load("USD", true).unwrap();
         assert_eq!(conv.currency_code(), "USD");
+    }
+
+    #[test]
+    fn unusable_refresh_does_not_replace_or_retimestamp_cached_rates() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(EXCHANGE_CACHE_FILE);
+        let old = r#"{"CNY":7,"GBP":0.8}"#;
+        std::fs::write(&path, old).unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_modified(SystemTime::now() - CACHE_TTL - Duration::from_secs(60))
+            .unwrap();
+        drop(file);
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let paths = (Some(path.clone()), vec![path.clone()]);
+        for (json, expected) in [
+            ("{}", 7.0),
+            (r#"{"EUR":0.92}"#, 7.0),
+            (r#"{"CNY":0}"#, 7.0),
+            (r#"{"CNY":-1}"#, 7.0),
+            (r#"{"CNY":8,"GBP":0}"#, 8.0),
+        ] {
+            let rate = load_rate("CNY", false, paths.clone(), || {
+                serde_json::from_str(json).ok()
+            });
+            assert_eq!(rate, Some(expected), "{json}");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().modified().unwrap(),
+                modified
+            );
+        }
+        assert_eq!(load_rate("CNY", false, paths.clone(), || None), Some(7.0));
+        assert_eq!(
+            load_rate("CNY", true, paths, || panic!("offline fetch")),
+            Some(7.0)
+        );
+    }
+
+    #[test]
+    fn no_usable_cache_does_not_persist_an_invalid_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = select_exchange_cache_paths(Some(dir.path()), None);
+        assert_eq!(
+            load_rate("CNY", true, paths.clone(), || panic!("offline fetch")),
+            None
+        );
+        for rate in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let rates = HashMap::from([("CNY".to_string(), rate)]);
+            assert_eq!(load_rate("CNY", false, paths.clone(), || Some(rates)), None);
+        }
+        assert!(!paths.0.unwrap().exists());
+    }
+
+    #[test]
+    fn cold_cache_reuses_positive_quotes_after_missing_or_mixed_refresh() {
+        for (code, expected) in [("CNY", Some(7.0)), ("ZZZ", None)] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = select_exchange_cache_paths(Some(dir.path()), None);
+            let mut rates = HashMap::from([("CNY".to_string(), 7.0)]);
+            if code == "CNY" {
+                rates.insert("GBP".to_string(), 0.0);
+            }
+            assert_eq!(
+                load_rate(code, false, paths.clone(), || Some(rates)),
+                expected
+            );
+            assert_eq!(
+                load_rate(code, false, paths.clone(), || panic!("repeated fetch")),
+                expected
+            );
+            assert_eq!(
+                load_rate("CNY", true, paths.clone(), || panic!("offline fetch")),
+                Some(7.0)
+            );
+            let saved: HashMap<String, f64> =
+                serde_json::from_reader(File::open(paths.0.unwrap()).unwrap()).unwrap();
+            assert_eq!(saved, HashMap::from([("CNY".to_string(), 7.0)]));
+        }
+    }
+
+    #[test]
+    fn stale_cache_reuses_clean_and_lossless_filtered_refreshes() {
+        for (old, refresh) in [
+            (r#"{"CNY":7}"#, r#"{"CNY":8,"GBP":0}"#),
+            // A clean catalog can retire a currency without pinning the old cache.
+            (r#"{"CNY":7,"GBP":0.8}"#, r#"{"CNY":8}"#),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(EXCHANGE_CACHE_FILE);
+            std::fs::write(&path, old).unwrap();
+            let file = File::options().write(true).open(&path).unwrap();
+            file.set_modified(SystemTime::now() - CACHE_TTL - Duration::from_secs(60))
+                .unwrap();
+            drop(file);
+            let paths = (Some(path.clone()), vec![path.clone()]);
+            let refreshed = load_rate("CNY", false, paths.clone(), || {
+                serde_json::from_str(refresh).ok()
+            });
+            assert_eq!(refreshed, Some(8.0));
+            for offline in [true, false] {
+                assert_eq!(
+                    load_rate("CNY", offline, paths.clone(), || panic!("repeated fetch")),
+                    Some(8.0)
+                );
+            }
+            let saved: HashMap<String, f64> =
+                serde_json::from_reader(File::open(path).unwrap()).unwrap();
+            assert_eq!(saved, HashMap::from([("CNY".to_string(), 8.0)]));
+        }
+    }
+
+    #[test]
+    fn valid_refresh_is_reused_without_fetching_unknown_codes() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = select_exchange_cache_paths(Some(dir.path()), None);
+        let rates = HashMap::from([("CNY".to_string(), 7.0), ("GBP".to_string(), 0.8)]);
+        assert_eq!(
+            load_rate("CNY", false, paths.clone(), || Some(rates)),
+            Some(7.0)
+        );
+        assert_eq!(
+            load_rate("GBP", false, paths.clone(), || panic!("fresh cache")),
+            Some(0.8)
+        );
+        assert_eq!(
+            load_rate("ZZZ", false, paths, || panic!("unknown code")),
+            None
+        );
     }
 
     #[test]
