@@ -177,8 +177,9 @@ fn load_rate(
 ) -> Option<f64> {
     let mut stale = None;
     let mut fresh_catalog = false;
+    let mut previous = None;
     for path in read_paths {
-        let Ok(file) = File::open(path) else {
+        let Ok(file) = File::open(&path) else {
             continue;
         };
         let Ok(rates) =
@@ -188,14 +189,15 @@ fn load_rate(
         };
         let fresh = !offline && is_fresh(&file);
         fresh_catalog |= fresh;
-        let Some(rate) = rates.get(code).copied().filter(|&value| valid_rate(value)) else {
-            // A readable platform cache may lack a usable rate that the legacy cache has.
-            continue;
-        };
-        if offline || fresh {
-            return Some(rate);
+        if let Some(rate) = rates.get(code).copied().filter(|&value| valid_rate(value)) {
+            if offline || fresh {
+                return Some(rate);
+            }
+            stale.get_or_insert(rate);
         }
-        stale.get_or_insert(rate);
+        if write_path.as_ref() == Some(&path) {
+            previous = Some(rates);
+        }
     }
 
     // Unknown currency codes must not trigger requests against a fresh catalog.
@@ -203,19 +205,28 @@ fn load_rate(
         return None;
     }
 
-    let Some(rates) = fetch() else {
+    let Some(mut rates) = fetch() else {
         return stale;
     };
-    let Some(rate) = rates.get(code).copied().filter(|&value| valid_rate(value)) else {
-        return stale;
-    };
-    // Never overwrite a usable cache with a known-bad quote for another currency.
+    let received = rates.len();
+    rates.retain(|_, value| valid_rate(*value));
+    let rate = rates.get(code).copied();
+
+    // Cache usable quotes even on a cold miss, without discarding an older
+    // quote on a partial refresh or giving stale values a new timestamp.
+    let complete = rate.is_some() && rates.len() == received;
+    let no_loss = stale.is_none()
+        && previous.is_none_or(|old| {
+            old.iter()
+                .all(|(key, &value)| !valid_rate(value) || rates.contains_key(key))
+        });
     if let Some(path) = write_path
-        && rates.values().copied().all(valid_rate)
+        && !rates.is_empty()
+        && (complete || no_loss)
     {
         save_cached_rates(&path, &rates);
     }
-    Some(rate)
+    rate.or(stale)
 }
 
 #[cfg(test)]
@@ -315,6 +326,33 @@ mod tests {
             assert_eq!(load_rate("CNY", false, paths.clone(), || Some(rates)), None);
         }
         assert!(!paths.0.unwrap().exists());
+    }
+
+    #[test]
+    fn cold_cache_reuses_positive_quotes_after_missing_or_mixed_refresh() {
+        for (code, expected) in [("CNY", Some(7.0)), ("ZZZ", None)] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = select_exchange_cache_paths(Some(dir.path()), None);
+            let mut rates = HashMap::from([("CNY".to_string(), 7.0)]);
+            if code == "CNY" {
+                rates.insert("GBP".to_string(), 0.0);
+            }
+            assert_eq!(
+                load_rate(code, false, paths.clone(), || Some(rates)),
+                expected
+            );
+            assert_eq!(
+                load_rate(code, false, paths.clone(), || panic!("repeated fetch")),
+                expected
+            );
+            assert_eq!(
+                load_rate("CNY", true, paths.clone(), || panic!("offline fetch")),
+                Some(7.0)
+            );
+            let saved: HashMap<String, f64> =
+                serde_json::from_reader(File::open(paths.0.unwrap()).unwrap()).unwrap();
+            assert_eq!(saved, HashMap::from([("CNY".to_string(), 7.0)]));
+        }
     }
 
     #[test]
