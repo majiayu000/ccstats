@@ -42,6 +42,9 @@ impl CurrencyConverter {
 
         let rates = load_rates(offline)?;
         let rate = rates.get(&upper)?;
+        if !rate.is_finite() || *rate <= 0.0 {
+            return None;
+        }
         let symbol = currency_symbol(&upper);
 
         Some(Self {
