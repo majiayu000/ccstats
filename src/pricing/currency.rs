@@ -1,6 +1,7 @@
 //! Currency conversion with exchange rate caching
 //!
-//! Fetches rates from open.er-api.com (free, no API key required).
+//! Fetches rates from open.er-api.com (free, no API key required), with a
+//! second keyless source of the same shape when it can't be reached.
 //! Caches to the platform cache directory (`ccstats/exchange_rates.json`),
 //! with `~/.cache/ccstats/exchange_rates.json` as a legacy read fallback.
 
@@ -12,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const EXCHANGE_RATE_URL: &str = "https://open.er-api.com/v6/latest/USD";
+/// Same response shape, ECB reference currencies only.
+const FALLBACK_EXCHANGE_RATE_URL: &str = "https://allratestoday.com/api/open/latest/USD";
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const EXCHANGE_CACHE_FILE: &str = "exchange_rates.json";
 
@@ -191,12 +194,12 @@ fn save_cached_rates(rates: &HashMap<String, f64>) {
     }
 }
 
-fn fetch_rates() -> Option<HashMap<String, f64>> {
+fn fetch_rates(url: &str) -> Option<HashMap<String, f64>> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(5)))
         .build()
         .into();
-    let response = agent.get(EXCHANGE_RATE_URL).call().ok()?;
+    let response = agent.get(url).call().ok()?;
     let parsed: ExchangeRateResponse =
         serde_json::from_reader(response.into_body().as_reader()).ok()?;
     Some(parsed.rates)
@@ -213,13 +216,31 @@ fn load_rates(offline: bool) -> Option<HashMap<String, f64>> {
     }
 
     // Fetch fresh rates
-    if let Some(rates) = fetch_rates() {
+    if let Some(rates) = fetch_rates(EXCHANGE_RATE_URL) {
         save_cached_rates(&rates);
         return Some(rates);
     }
 
-    // Fall back to any cached data
-    load_any_cached_rates()
+    // Fall back to any cached data, updated from the second source when it
+    // answers. Not saved, so the next run tries the primary source again.
+    layer_rates(
+        load_any_cached_rates(),
+        fetch_rates(FALLBACK_EXCHANGE_RATE_URL),
+    )
+}
+
+/// `fresh` over `cached`: codes only the cache has keep their last rate.
+fn layer_rates(
+    cached: Option<HashMap<String, f64>>,
+    fresh: Option<HashMap<String, f64>>,
+) -> Option<HashMap<String, f64>> {
+    match (cached, fresh) {
+        (Some(mut cached), Some(fresh)) => {
+            cached.extend(fresh);
+            Some(cached)
+        }
+        (cached, fresh) => fresh.or(cached),
+    }
 }
 
 #[cfg(test)]
@@ -268,6 +289,21 @@ mod tests {
     fn currency_code_accessor() {
         let conv = CurrencyConverter::load("USD", true).unwrap();
         assert_eq!(conv.currency_code(), "USD");
+    }
+
+    #[test]
+    fn layer_rates_prefers_fresh_and_keeps_cached_only_codes() {
+        let cached = HashMap::from([("CNY".to_string(), 7.0), ("VND".to_string(), 25_000.0)]);
+        let fresh = HashMap::from([("CNY".to_string(), 7.1), ("EUR".to_string(), 0.92)]);
+
+        let layered = layer_rates(Some(cached.clone()), Some(fresh.clone())).unwrap();
+        assert_eq!(layered.get("CNY"), Some(&7.1));
+        assert_eq!(layered.get("VND"), Some(&25_000.0));
+        assert_eq!(layered.get("EUR"), Some(&0.92));
+
+        assert_eq!(layer_rates(None, Some(fresh.clone())), Some(fresh));
+        assert_eq!(layer_rates(Some(cached.clone()), None), Some(cached));
+        assert_eq!(layer_rates(None, None), None);
     }
 
     #[test]
