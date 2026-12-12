@@ -267,6 +267,67 @@ test("monitors live growth, preserves trusted data on failure, and pauses pollin
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+for (const change of ["ledger day", "currency"] as const) {
+  test(`rebases Live on a new ${change} after a failed refresh`, async ({ page }) => {
+    await page.clock.install();
+    await injectBridge(page, { liveGrowth: true });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+    await page.clock.fastForward(15_000);
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+250");
+
+    await page.evaluate((change) => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const original = bridge.usageOverview;
+      let reads = 0;
+      bridge.usageOverview = async (source) => {
+        if (++reads === 1) throw new Error("temporary read failure");
+        const next = await original(source);
+        const currency = change === "currency" ? "EUR" : next.currency;
+        return {
+          ...next, currency,
+          summaries: next.summaries.map((row) => row.range !== "today" ? row : {
+            ...row, currency,
+            ...(change === "ledger day" ? { since: "2026-09-01", until: "2026-09-01" } : {}),
+            tokens: { ...row.tokens, total_tokens: 30 + 25 * (reads - 2) },
+            cost: 0.25 * (reads - 1),
+          }),
+        };
+      };
+    }, change);
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole("alert")).toContainText("temporary read failure");
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+250");
+    await page.clock.fastForward(15_000);
+    await expect(page.getByTestId("live-total-tokens")).toHaveText("30");
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+    await expect(page.getByTestId("live-cost-delta")).toHaveText(change === "currency" ? "+€0.00" : "+$0.00");
+    await page.clock.fastForward(15_000);
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+25");
+    await expect(page.getByTestId("live-cost-delta")).toHaveText(change === "currency" ? "+€0.25" : "+$0.25");
+  });
+}
+
+test("rebases Live when All Sources changes membership", async ({ page }) => {
+  await page.clock.install();
+  await injectMixedSources(page);
+  await page.goto("/");
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const diagnostics = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => (await diagnostics()).filter((row) => row.name !== "cursor");
+  });
+  await page.clock.fastForward(15_000);
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+  await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+  await expect(page.getByTestId("live-cost-delta")).toContainText("Cost delta unavailable");
+});
+
 test("persists this machine and imports a remote machine rollup", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
