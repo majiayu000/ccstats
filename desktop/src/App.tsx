@@ -399,9 +399,29 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
     <section className="top-workbench" aria-labelledby="top-title">
       <AnalysisQualityNotice quality={costSummaryQuality(summary)} combinedScan />
       <header className="work-pane pane-heading top-heading"><div><h2 id="top-title">Top consumers</h2><p>Ranked by cost when every row is priced; otherwise by tokens.</p></div></header>
-      <aside className={`work-pane anomaly-pane anomaly-${anomaly.status}`} role="status">
-        <div><strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}</strong><p>{anomaly.date ?? "A concrete source needs at least four complete usage days."}</p></div>
-        <dl><div><dt>Latest</dt><dd>{anomaly.tokens === null ? "—" : formatTokens(anomaly.tokens)}</dd></div><div><dt>7-day baseline</dt><dd>{anomaly.baseline_tokens === null ? "—" : formatTokens(Math.round(anomaly.baseline_tokens))}</dd></div><div><dt>Change</dt><dd data-testid="anomaly-change">{anomaly.change_pct === null ? "—" : `${anomaly.change_pct.toFixed(1)}%`}</dd></div></dl>
+      <aside className={`work-pane anomaly-pane anomaly-${anomaly.status}`} role="status" aria-label="Usage spike comparison">
+        {!history ? (
+          <div>
+            <strong>Spike check unavailable</strong>
+            <p>{overview.source_name === "all" ? "Choose one source to compare daily usage." : "Could not read usage history. Refresh the ledger to try again."}</p>
+          </div>
+        ) : (
+          <>
+            <div>
+              <strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}</strong>
+              {anomaly.date && <p>{anomaly.date}</p>}
+              <p>{anomaly.status === "insufficient" ? "This comparison needs four complete days with usage." : "Days without usage are excluded."}</p>
+            </div>
+            <dl>
+              <div><dt>Latest</dt><dd>{anomaly.tokens === null ? "—" : formatTokens(anomaly.tokens)}</dd></div>
+              <div>
+                <dt>{anomaly.baseline_tokens === null ? "Baseline" : `Average of ${anomaly.sample_days} prior daily totals`}</dt>
+                <dd>{anomaly.baseline_tokens === null ? "—" : formatTokens(Math.round(anomaly.baseline_tokens))}</dd>
+              </div>
+              <div><dt>Change</dt><dd data-testid="anomaly-change">{anomaly.change_pct === null ? "—" : `${anomaly.change_pct.toFixed(1)}%`}</dd></div>
+            </dl>
+          </>
+        )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
       <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={summary.currency} /></div>

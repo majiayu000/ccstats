@@ -235,10 +235,51 @@ test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "claude-sonnet-4-6" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
   await expect(page.getByText("Usage spike detected")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Usage spike comparison" })).toContainText("Average of 4 prior daily totals");
   await expect(page.getByTestId("anomaly-change")).toContainText("393.2%");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("distinguishes unreadable, sparse and unrequested spike history", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageHistory;
+    let reads = 0;
+    bridge.usageHistory = async (source, range) => {
+      if (++reads === 1) throw new Error("Daily records unavailable");
+      const history = await original(source, range);
+      const points = history.points.map((point, index) => ({
+        ...point, date: ["2028-02-01", "2028-02-07", "2028-02-13", "2028-02-28", "2028-02-29"][index],
+      }));
+      return { ...history, as_of_date: "2028-02-29", points: reads === 2 ? points.slice(1) : points };
+    };
+  });
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const comparison = page.getByRole("status", { name: "Usage spike comparison" });
+  await expect(comparison).toContainText("Could not read usage history");
+  await expect(comparison).not.toContainText("Not enough history");
+  await expect(page.getByText("Daily records unavailable")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(comparison).toContainText("Not enough history");
+  await expect(comparison).not.toContainText("Average of");
+  await expect(page.getByText("Daily records unavailable")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(comparison).toContainText("Average of 3 prior daily totals");
+  await expect(comparison).toContainText("2028-02-28");
+  await expect(comparison.getByText("110", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("anomaly-change")).toHaveText("263.6%");
+
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(comparison).toContainText("Choose one source");
+  await expect(comparison).not.toContainText("Could not read");
 });
 
 test("monitors live growth, preserves trusted data on failure, and pauses polling", { tag: "@desktop-handover" }, async ({ page }) => {
