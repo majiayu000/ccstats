@@ -607,7 +607,10 @@ export default function App() {
         setInsightProjects(nextProjects.status === "fulfilled" ? nextProjects.value : null);
         setInsightWarnings([nextHistory, nextProjects].flatMap((result) => result.status === "rejected" ? [errorMessage(result.reason)] : []));
       } else if (nextView === "projects") {
-        const next = source === "all" ? null : await bridge.projectDrilldown(source, range);
+        const descriptor = sources.find((item) => item.name === source);
+        const next = source === "all" || descriptor?.has_projects === false
+          ? null
+          : await bridge.projectDrilldown(source, range);
         if (request !== requestId.current) return;
         setHistory(null); setDrilldown(next);
       } else if (nextView === "history") {
@@ -687,6 +690,7 @@ export default function App() {
   const summary = overview?.summaries.find((item) => item.range === selectedRange) ?? null;
   const monthlySummary = overview?.summaries.find((item) => item.range === "this_month") ?? null;
   const sourceDescriptor = sources.find((source) => source.name === selectedSource) ?? null;
+  const projectsUnsupported = view === "projects" && selectedSource !== "all" && sourceDescriptor?.has_projects === false;
   const selectedRangeLabel = RANGE_OPTIONS.find((range) => range.value === selectedRange)?.label ?? "";
   const selectedSourceLabel = sources.find((source) => source.name === selectedSource)?.display_name ?? "Usage source";
   const missingRangeError = (view === "overview" || view === "trust" || view === "top") && overview && !summary
@@ -776,7 +780,7 @@ export default function App() {
             {view !== "diagnostics" && view !== "limits" && view !== "live" && view !== "machines" ? <div className="period-control" aria-label="Usage period">
               {RANGE_OPTIONS.map((range) => <button type="button" key={range.value} aria-label={range.label} aria-pressed={selectedRange === range.value} className={selectedRange === range.value ? "active" : ""} onClick={() => changeRange(range.value)}>{range.label}</button>)}
             </div> : null}
-            {view !== "machines" && view !== "activity" ? <button type="button" className="refresh-button" aria-label="Refresh ledger" onClick={() => view === "live" ? void live.refresh(false) : void loadView(view, selectedSource, selectedRange)} disabled={loading || live.refreshing || selectedSource.length === 0}><Icon name="refresh" /> Refresh</button> : null}
+            {view !== "machines" && view !== "activity" ? <button type="button" className="refresh-button" aria-label="Refresh ledger" onClick={() => view === "live" ? void live.refresh(false) : void loadView(view, selectedSource, selectedRange)} disabled={loading || live.refreshing || selectedSource.length === 0 || projectsUnsupported}><Icon name="refresh" /> Refresh</button> : null}
           </div>
         </header>
 
@@ -802,7 +806,16 @@ export default function App() {
           ) : view === "projects" ? (
             selectedSource === "all"
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect projects and sessions.</p></div></section>
-              : drilldown ? <ProjectView data={drilldown} /> : null
+              : projectsUnsupported
+                ? <section className="state-pane empty-state">
+                  <span aria-hidden="true">↳</span>
+                  <div>
+                    <h2>Projects unavailable for {selectedSourceLabel}</h2>
+                    <p>This source does not support project drilldown. Choose another usage source or inspect turns and tools.</p>
+                    <button type="button" onClick={() => void loadView("activity", selectedSource, selectedRange)}>View activity</button>
+                  </div>
+                </section>
+                : drilldown ? <ProjectView data={drilldown} /> : null
           ) : view === "history" ? (
             selectedSource === "all"
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect and export daily history.</p></div></section>
