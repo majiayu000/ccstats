@@ -529,7 +529,11 @@ export default function App() {
   }, [diagnostics, sources]);
   const readOverview = useCallback(async (source: string) => {
     if (source !== "all") return bridge.usageOverview(source);
-    const findings = await bridge.sourceDiagnostics(); setDiagnostics(findings);
+    const request = requestId.current;
+    const findings = await bridge.sourceDiagnostics();
+    // Top can change periods before discovery finishes; don't refresh readiness or scan stale sources.
+    if (request !== requestId.current) return null;
+    setDiagnostics(findings);
     const names = readySourcesForAggregation(sources, findings);
     if (names.length === 0) throw new Error("No detected or configured sources are ready to aggregate.");
     return aggregateUsageOverviews(await bridge.usageOverviews(names));
