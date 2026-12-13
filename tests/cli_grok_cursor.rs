@@ -695,6 +695,57 @@ fn all_sources_top_json_exposes_grok_estimate_without_real_cost() {
 }
 
 #[test]
+fn monthly_budget_csv_keeps_proxy_costs_separate() {
+    let root = unique_temp_dir("monthly-budget-proxy-csv");
+    let grok_home = root.join("grok-home");
+    write_claude_session(&root);
+    write_grok_session(&grok_home);
+
+    for breakdown in [false, true] {
+        let mut args = vec![
+            "monthly",
+            "--source",
+            "all",
+            "--no-source-breakdown",
+            "--csv",
+            "-O",
+            "--timezone",
+            "UTC",
+            "--monthly-budget",
+            "10",
+        ];
+        if breakdown {
+            args.push("--breakdown");
+        }
+        let (ok, stdout, stderr) =
+            run_ccstats(&args, &[("HOME", &root), ("GROK_HOME", &grok_home)]);
+        assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+        let csv = String::from_utf8(stdout).expect("utf8 stdout");
+        let mut lines = csv.lines().filter(|line| !line.starts_with('#'));
+        let header = lines.next().expect("header");
+        assert!(
+            header.contains(",cost,cost_kind,estimated_cost,pricing_source,budget_limit,"),
+            "{csv}"
+        );
+        let rows: Vec<_> = lines.collect();
+        assert_eq!(rows.len(), if breakdown { 2 } else { 1 });
+        for row in rows {
+            assert_eq!(row.split(',').count(), header.split(',').count());
+            assert!(row.contains(",10.000000,4.500000,"), "{row}");
+            let expected = if !breakdown {
+                ",4.500000,mixed,0.001500,"
+            } else if row.contains(",grok-build,") {
+                ",0.000000,estimated_proxy,0.001500,"
+            } else {
+                ",4.500000,real,0.000000,"
+            };
+            assert!(row.contains(expected), "{row}");
+        }
+    }
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn all_sources_monthly_budget_uses_real_cost_only() {
     let root = unique_temp_dir("all-budget-grok-estimated");
     let grok_home = root.join("grok-home");
