@@ -713,6 +713,45 @@ test("session titles persist locally, restore source names, and preserve usage a
   await expect(page.locator(".session-title-text")).toHaveText("完善用量聚合");
 });
 
+test("returns keyboard focus to the same session after title actions", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      const project = data.projects[0];
+      project.sessions.push({ ...project.sessions[0], session_id: "session-second" });
+      project.session_count = project.sessions.length;
+      return data;
+    };
+  });
+  await openSession(page);
+
+  const first = page.getByRole("button", { name: "Rename session session-abc123" });
+  const second = page.getByRole("button", { name: "Rename session session-second" });
+  const input = page.getByLabel("Session title", { exact: true });
+  await first.press("Tab");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await input.fill("Second session");
+  await input.press("Enter");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Use source title" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(second).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await input.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(second).toBeFocused();
+});
+
 test("missing session titles use project, first activity and short ID; empty edits do not save", async ({ page }) => {
   await injectBridge(page, { titleMode: "missing" });
   await page.goto("/");
@@ -766,6 +805,7 @@ test("failed saved title reads report an error and can be retried", async ({ pag
   await page.getByRole("button", { name: "Retry saved title" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Rename session session-abc123" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rename session session-abc123" })).toBeFocused();
 });
 
 test("shows real history dates and exports CSV and JSON", async ({ page }) => {
