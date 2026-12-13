@@ -696,6 +696,52 @@ test("shows real history dates and exports CSV and JSON", async ({ page }) => {
   ]);
 });
 
+test("keeps history visible and retries a failed export without reloading", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "History" }).click();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.exportHistory;
+    bridge.exportHistory = async () => {
+      bridge.exportHistory = original;
+      throw new Error("export unavailable");
+    };
+  });
+
+  const csv = page.getByRole("button", { name: "Export CSV" });
+  await csv.click();
+  await expect(page.getByRole("alert")).toHaveText("CSV export failed: export unavailable");
+  await expect(page.getByRole("row", { name: /2026-08-30/ })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await csv.click();
+  expect((await download).suggestedFilename()).toBe("ccstats-claude-today.csv");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("ignores an old export failure after changing the history range", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "History" }).click();
+  await page.evaluate(() => {
+    window.__CCSTATS_TEST_BRIDGE__!.exportHistory = () => new Promise<string>((_, reject) => {
+      window.addEventListener("reject-export", () => reject(new Error("old export failed")), { once: true });
+    });
+  });
+
+  const json = page.getByRole("button", { name: "Export JSON" });
+  await json.click();
+  await expect(page.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  const week = page.getByRole("button", { name: "This week" });
+  await week.click();
+  await expect(week).toHaveAttribute("aria-pressed", "true");
+  await expect(json).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("reject-export")));
+  await expect(json).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /2026-08-30/ })).toBeVisible();
+});
+
 test("keeps the latest history request when an older range finishes later", async ({ page }) => {
   await injectBridge(page);
   await page.addInitScript(() => {

@@ -307,7 +307,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
   );
 }
 
-function HistoryView({ data, exporting, onExport }: { data: UsageHistory; exporting: boolean; onExport: (format: "csv" | "json") => void }) {
+function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHistory; exporting: boolean; exportError: string | null; onExport: (format: "csv" | "json") => void }) {
   const maxTokens = Math.max(...data.points.map((point) => point.tokens.total_tokens), 1);
 
   if (data.points.length === 0 && data.quality.parse_error_entries > 0) return <AnalysisQualityNotice quality={data.quality} />;
@@ -318,6 +318,7 @@ function HistoryView({ data, exporting, onExport }: { data: UsageHistory; export
         <div><h2 id="history-title">History</h2><p>Daily token totals with exact records below.</p></div>
         <div className="export-actions"><button type="button" disabled={exporting} onClick={() => onExport("csv")}>Export CSV</button><button type="button" disabled={exporting} onClick={() => onExport("json")}>Export JSON</button></div>
       </header>
+      {exportError ? <p className="inline-warning" role="alert">{exportError}</p> : null}
       <figure className="history-chart">
         <div className="chart-plot" aria-label="Token history chart" style={{ minWidth: `${data.points.length * 46}px` }}>
           {data.points.map((point) => (
@@ -518,6 +519,7 @@ export default function App() {
   const [insightProjects, setInsightProjects] = useState<ProjectDrilldownSummary | null>(null);
   const [insightWarnings, setInsightWarnings] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -536,6 +538,7 @@ export default function App() {
   const loadView = useCallback(async (nextView: AnalyticsView, source: string, range: UsageRange) => {
     const request = ++requestId.current;
     setView(nextView);
+    setExportError(null);
     if (nextView === "live" || nextView === "machines" || nextView === "activity") { setLoading(false); setError(null); return; }
     setLoading(true);
     setError(null);
@@ -660,8 +663,9 @@ export default function App() {
   }
 
   async function exportHistory(format: "csv" | "json") {
+    const request = requestId.current;
     setExporting(true);
-    setError(null);
+    setExportError(null);
     try {
       const content = await bridge.exportHistory(selectedSource, selectedRange, format);
       const url = URL.createObjectURL(new Blob([content], { type: format === "csv" ? "text/csv" : "application/json" }));
@@ -671,7 +675,7 @@ export default function App() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (nextError) {
-      setError(errorMessage(nextError));
+      if (request === requestId.current) setExportError(`${format.toUpperCase()} export failed: ${errorMessage(nextError)}`);
     } finally {
       setExporting(false);
     }
@@ -756,7 +760,7 @@ export default function App() {
           ) : view === "history" ? (
             selectedSource === "all"
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect and export daily history.</p></div></section>
-              : history ? <HistoryView data={history} exporting={exporting} onExport={(format) => void exportHistory(format)} /> : null
+              : history ? <HistoryView data={history} exporting={exporting} exportError={exportError} onExport={(format) => void exportHistory(format)} /> : null
           ) : summary && overview ? (
             <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} /></div>
           ) : null}
