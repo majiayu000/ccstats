@@ -458,6 +458,49 @@ test("refreshes discovery before aggregating all sources", async ({ page }) => {
   await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
 });
 
+for (const failCurrent of [false, true]) {
+  test(`skips a superseded All Sources scan when the latest Top request ${failCurrent ? "fails" : "succeeds"}`, async ({ page }) => {
+    await injectBridge(page);
+    await page.goto("/");
+    await page.getByLabel("Usage source").selectOption("all");
+    await page.getByRole("button", { name: "Top consumers" }).click();
+    const sources = page.getByRole("heading", { name: "Sources", exact: true });
+    await expect(sources).toBeVisible();
+
+    await page.evaluate((fail) => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const discover = bridge.sourceDiagnostics;
+      window.__CCSTATS_TEST_CALLS__!.length = 0;
+      let first = true;
+      bridge.sourceDiagnostics = async () => {
+        const stale = first;
+        first = false;
+        const rows = await discover();
+        if (!stale) {
+          return fail ? rows.map((row) => row.name === "codex"
+            ? { ...row, status: "error" as const, detail: "new discovery failed" } : row) : rows;
+        }
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-old-discovery", () => resolve(), { once: true });
+        });
+        return rows.map((row) => ({ ...row, status: "detected" as const, files: 1 }));
+      };
+    }, failCurrent);
+
+    await page.getByRole("button", { name: "This week" }).click();
+    await expect(page.getByText("Checking source readiness…")).toBeVisible();
+    await page.getByRole("button", { name: "This month" }).click();
+    const result = failCurrent ? page.getByRole("alert") : sources;
+    await expect(result).toContainText(failCurrent ? "new discovery failed" : "Sources");
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-old-discovery")));
+
+    expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(failCurrent ? [] : ["claude"]);
+    await expect(page.getByText("2 registered · 1 ready")).toBeVisible();
+    await expect(result).toContainText(failCurrent ? "new discovery failed" : "Sources");
+    await expect(page.getByRole("row", { name: /OpenAI Codex/ })).toHaveCount(0);
+  });
+}
+
 async function injectMixedSources(page: Page) {
   await injectBridge(page);
   await page.addInitScript(() => {
