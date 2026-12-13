@@ -76,7 +76,6 @@ pub(crate) fn output_period_csv_with_quality(
     let ctx = PeriodCsvContext {
         label,
         pricing_db,
-        show_cost,
         supports_cache_read,
         currency,
         include_cost_kind: period_csv_includes_cost_kind(&rows, breakdown, show_cost),
@@ -84,7 +83,7 @@ pub(crate) fn output_period_csv_with_quality(
             rows.iter().map(|row| &row.stats.models),
             pricing_db,
         ),
-        cost_mode,
+        cost_mode: show_cost.then_some(cost_mode),
         include_budget: false,
     };
     if breakdown {
@@ -106,12 +105,11 @@ struct PeriodCsvRow<'a> {
 struct PeriodCsvContext<'a> {
     label: &'a str,
     pricing_db: &'a PricingDb,
-    show_cost: bool,
     supports_cache_read: bool,
     currency: Option<&'a CurrencyConverter>,
     include_cost_kind: bool,
     pricing_source: crate::pricing::PricingSource,
-    cost_mode: CostDisplayMode,
+    cost_mode: Option<CostDisplayMode>,
     include_budget: bool,
 }
 
@@ -135,7 +133,7 @@ fn period_csv_includes_cost_kind(
 }
 
 fn finish_period_header(out: &mut String, ctx: &PeriodCsvContext<'_>) {
-    if ctx.show_cost {
+    if ctx.cost_mode.is_some() {
         let _ = write!(out, ",cost");
         if ctx.include_cost_kind {
             let _ = write!(out, ",cost_kind,estimated_cost");
@@ -186,9 +184,8 @@ fn write_period_csv_breakdown(
                 cache_hit_rate_csv_value(model_stats.cache_hit_rate(ctx.supports_cache_read)),
                 model_stats.total_tokens(),
             );
-            if ctx.show_cost {
-                let cost =
-                    calculate_display_cost(model_stats, model, ctx.pricing_db, ctx.cost_mode);
+            if let Some(cost_mode) = ctx.cost_mode {
+                let cost = calculate_display_cost(model_stats, model, ctx.pricing_db, cost_mode);
                 let _ = write!(out, ",{}", csv_cost(cost, ctx.currency));
                 if ctx.include_cost_kind {
                     let estimated_cost =
@@ -240,8 +237,8 @@ fn write_period_csv_standard(
             cache_hit_rate_csv_value(stats.stats.cache_hit_rate(ctx.supports_cache_read)),
             stats.stats.total_tokens(),
         );
-        if ctx.show_cost {
-            let cost = sum_display_model_costs(&stats.models, ctx.pricing_db, ctx.cost_mode);
+        if let Some(cost_mode) = ctx.cost_mode {
+            let cost = sum_display_model_costs(&stats.models, ctx.pricing_db, cost_mode);
             let _ = write!(out, ",{}", csv_cost(cost, ctx.currency));
             if ctx.include_cost_kind {
                 let estimated_cost = sum_estimated_proxy_model_costs(&stats.models, ctx.pricing_db);
@@ -358,7 +355,6 @@ pub(crate) fn output_monthly_budget_csv(
     let ctx = PeriodCsvContext {
         label: Period::Month.label(),
         pricing_db,
-        show_cost: options.show_cost,
         supports_cache_read: options.supports_cache_read,
         currency: options.currency,
         include_cost_kind: period_csv_includes_cost_kind(
@@ -367,7 +363,7 @@ pub(crate) fn output_monthly_budget_csv(
             options.show_cost,
         ),
         pricing_source: budget_csv_pricing_source(&reports, pricing_db),
-        cost_mode: options.cost_mode,
+        cost_mode: options.show_cost.then_some(options.cost_mode),
         include_budget: true,
     };
     let mut out = String::new();
