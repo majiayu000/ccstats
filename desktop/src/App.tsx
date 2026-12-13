@@ -245,6 +245,13 @@ function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }
   );
 }
 
+function projectLabel(name: string, path: string) {
+  // Keep missing metadata distinct from a real project named "Unknown project".
+  const label = name || path;
+  if (!label) return "Unknown project (no path recorded)";
+  return label.trim() ? label : JSON.stringify(label);
+}
+
 function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const selected = data.projects.find((project) => project.project_path === selectedPath) ?? null;
@@ -270,7 +277,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
               {data.projects.map((project) => (
                 <tr className={selectedPath === project.project_path ? "selected-row" : ""} key={project.project_path}>
                   <td className="project-cell">
-                    <button type="button" aria-pressed={selectedPath === project.project_path} onClick={() => setSelectedPath(project.project_path)}>{project.project_name}</button>
+                    <button type="button" aria-pressed={selectedPath === project.project_path} onClick={() => setSelectedPath(project.project_path)}>{projectLabel(project.project_name, project.project_path)}</button>
                     <small>{project.project_path}</small>
                   </td>
                   <td>{formatTokens(project.session_count)}</td>
@@ -287,7 +294,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
         {selected ? (
           <>
             <header className="pane-heading">
-              <div><h2>{selected.project_name}</h2><p className="mono-detail">{selected.project_path}</p></div>
+              <div><h2>{projectLabel(selected.project_name, selected.project_path)}</h2><p className="mono-detail">{selected.project_path}</p></div>
               <span>{selected.session_count} sessions</span>
             </header>
             <div className="session-list">
@@ -359,7 +366,17 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
       <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.name}><td>{row.rank}</td><td className="identity-cell">{row.name}</td><td>{formatTokens(row.tokens)}</td><td>{row.share.toFixed(1)}%</td><td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td></tr>)}</tbody>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.projectPath ?? row.name}>
+              <td>{row.rank}</td>
+              <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
+              <td>{formatTokens(row.tokens)}</td>
+              <td>{row.share.toFixed(1)}%</td>
+              <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td>
+            </tr>
+          ))}
+        </tbody>
       </table></div>
     </section>
   );
@@ -371,7 +388,12 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
     const row = source.summaries.find((candidate) => candidate.range === summary.range);
     return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, cost: hasExactCost(row) ? row.cost : null }] : [];
   }) ?? []);
-  const projectRows = rankConsumers(projects?.projects.map((project) => ({ name: project.project_name, tokens: project.metrics.tokens.total_tokens, cost: hasExactCost(project.metrics) ? project.metrics.cost : null })) ?? []);
+  const projectRows = rankConsumers(projects?.projects.map((project) => ({
+    name: project.project_name,
+    projectPath: project.project_path,
+    tokens: project.metrics.tokens.total_tokens,
+    cost: hasExactCost(project.metrics) ? project.metrics.cost : null,
+  })) ?? []);
   const anomaly = detectUsageAnomaly(history);
   return (
     <section className="top-workbench" aria-labelledby="top-title">
