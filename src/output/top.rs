@@ -172,8 +172,7 @@ fn sort_rows(rows: &mut [TopRow]) {
 }
 
 /// Decide how to compute share-of-total. Use cost when every row has a
-/// numeric cost so percentages stay consistent with the sort order; fall
-/// back to token totals otherwise.
+/// positive cost; fall back to token totals otherwise.
 pub(super) fn share_basis(rows: &[TopRow]) -> ShareBasis {
     if !rows.is_empty() && rows.iter().all(|r| !r.cost.is_nan() && r.cost > 0.0) {
         ShareBasis::Cost
@@ -370,30 +369,30 @@ pub(crate) fn print_top_table(rows: &[TopRow], options: TopTableOptions<'_>) {
         .map(|row| row.estimated_cost)
         .sum();
 
+    // Share uses the displayed slice, but ranking uses every row. In the
+    // sorted list, unknown costs come last and tokens break cost ties.
+    let ranking = match (basis, rows) {
+        (ShareBasis::Cost, _) => "by cost",
+        (_, [first, .., last]) if !first.cost.is_nan() && last.cost.is_nan() => {
+            "by cost (unknown last); share by tokens"
+        }
+        (_, [first, .., last]) if first.cost > last.cost => "by cost; share by tokens",
+        _ => "by tokens",
+    };
     if rows.len() > limited.len() {
         println!(
-            "{} top {} of {} {}(s) — by {}",
+            "{} top {} of {} {}(s) — {ranking}",
             options.source_label,
             limited.len(),
             rows.len(),
-            dim_label(options.dim).to_lowercase(),
-            if basis == ShareBasis::Cost {
-                "cost"
-            } else {
-                "tokens"
-            }
+            dim_label(options.dim).to_lowercase()
         );
     } else {
         println!(
-            "{} top {} {}(s) — by {}",
+            "{} top {} {}(s) — {ranking}",
             options.source_label,
             limited.len(),
-            dim_label(options.dim).to_lowercase(),
-            if basis == ShareBasis::Cost {
-                "cost"
-            } else {
-                "tokens"
-            }
+            dim_label(options.dim).to_lowercase()
         );
     }
     println!("{table}");

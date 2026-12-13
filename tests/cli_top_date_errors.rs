@@ -56,6 +56,83 @@ fn top_model_json_ranks_consumers_with_share() {
 }
 
 #[test]
+fn top_table_distinguishes_cost_ranking_from_token_shares() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let cache = home.join("cache");
+    for (project, model, tokens) in [
+        ("alpha", "claude-3-5-sonnet-20241022", 1000),
+        ("beta", "mystery-model", 9000),
+        ("gamma", "unpriced-model", 500),
+    ] {
+        write_file(
+            &home.join(format!(".claude/projects/{project}/session.jsonl")),
+            &serde_json::json!({
+                "timestamp": "2026-02-06T10:00:00Z",
+                "message": {
+                    "id": project, "model": model, "stop_reason": "end_turn",
+                    "usage": {"input_tokens": tokens, "output_tokens": 0}
+                }
+            })
+            .to_string(),
+        );
+    }
+    let table = |extra: &[&str]| {
+        let mut args = vec![
+            "top",
+            "-O",
+            "--source",
+            "claude",
+            "--strict-pricing",
+            "--no-color",
+        ];
+        args.extend_from_slice(extra);
+        let (ok, stdout, stderr) =
+            run_ccstats(&args, &[("HOME", home), ("XDG_CACHE_HOME", &cache)]);
+        assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+        String::from_utf8(stdout).unwrap()
+    };
+
+    assert!(table(&[]).contains("model(s) — by tokens"));
+    write_file(
+        &cache.join("ccstats/pricing.json"),
+        r#"{"claude-3-5-sonnet-20241022":{"input_cost_per_token":0.00001}}"#,
+    );
+    let mixed = table(&[]);
+    assert!(
+        mixed.contains("model(s) — by cost (unknown last); share by tokens"),
+        "{mixed}"
+    );
+    assert!(
+        table(&["--limit", "1"])
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("1 of 3 model(s) — by cost")
+    );
+
+    let hidden = table(&["--dim", "project", "--limit", "2", "--no-cost"]);
+    assert!(
+        hidden.contains("2 of 3 project(s) — by cost (unknown last); share by tokens"),
+        "{hidden}"
+    );
+    assert!(!hidden.contains('$'));
+    let mut rows = hidden
+        .lines()
+        .filter(|line| line.contains("alpha") || line.contains("beta"));
+    let first = rows.next().unwrap();
+    let second = rows.next().unwrap();
+    assert!(
+        first.contains("alpha") && first.contains("10.0%"),
+        "{first}"
+    );
+    assert!(
+        second.contains("beta") && second.contains("90.0%"),
+        "{second}"
+    );
+}
+
+#[test]
 fn top_csv_includes_rank_and_share_columns() {
     let root = unique_temp_dir("top-csv");
     let claude_file = root.join(".claude/projects/myproject/session.jsonl");
