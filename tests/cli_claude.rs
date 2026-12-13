@@ -52,7 +52,7 @@ fn claude_project_json_aggregates_sessions() {
     let arr = json.as_array().expect("array output");
     assert_eq!(arr.len(), 2, "should have 2 projects");
 
-    // Find each project by name (sort order depends on cost, which is 0 with --no-cost)
+    // Look projects up by name; hiding the cost column does not disable sorting.
     let myapp = arr
         .iter()
         .find(|p| p["project"].as_str() == Some("myapp"))
@@ -79,6 +79,77 @@ fn claude_project_json_aggregates_sessions() {
     assert_eq!(other["total_tokens"].as_i64(), Some(75));
 
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn hidden_project_cost_keeps_visible_order_for_tied_and_unknown_prices() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let cache = home.join("cache");
+    let sonnet = "claude-3-5-sonnet-20241022";
+    let haiku = "claude-3-haiku-20240307";
+    for (project, model, tokens) in [
+        ("alpha", sonnet, 1024),
+        ("beta", haiku, 4096),
+        ("gamma", sonnet, 2048),
+        ("delta", "claude-3-opus-20240229", 10),
+    ] {
+        write_file(
+            &home.join(format!(".claude/projects/{project}/session.jsonl")),
+            &serde_json::json!({
+                "timestamp": "2026-02-06T10:00:00Z",
+                "message": {
+                    "id": project, "model": model, "stop_reason": "end_turn",
+                    "usage": {"input_tokens": tokens, "output_tokens": 0}
+                }
+            })
+            .to_string(),
+        );
+    }
+    // Alpha and beta have identical costs; delta has no cached price.
+    write_file(
+        &cache.join("ccstats/pricing.json"),
+        &serde_json::json!({
+            (sonnet): {"input_cost_per_token": 1.0 / 65536.0},
+            (haiku): {"input_cost_per_token": 1.0 / 262144.0}
+        })
+        .to_string(),
+    );
+    let projects = |order: &str, flags: &[&str]| -> Vec<Value> {
+        let mut args = vec![
+            "project",
+            "-O",
+            "--source",
+            "claude",
+            "--json",
+            "--strict-pricing",
+            "--order",
+            order,
+        ];
+        args.extend_from_slice(flags);
+        let (ok, stdout, stderr) =
+            run_ccstats(&args, &[("HOME", home), ("XDG_CACHE_HOME", &cache)]);
+        assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+        serde_json::from_slice(&stdout).unwrap()
+    };
+
+    for order in ["asc", "desc"] {
+        let visible = projects(order, &[]);
+        assert_eq!(visible.len(), 4);
+        assert!(visible.iter().any(|p| p["cost"].is_null()));
+        for hidden in [
+            projects(order, &["--no-cost"]),
+            projects(order, &["--cost", "hide", "--currency", "CNY"]),
+        ] {
+            assert_eq!(hidden.len(), visible.len());
+            for (row, reference) in hidden.iter().zip(&visible) {
+                assert_eq!(row["project"], reference["project"], "order: {order}");
+                assert_eq!(row["total_tokens"], reference["total_tokens"]);
+                assert!(row.get("cost").is_none());
+                assert!(row.get("pricing_source").is_none());
+            }
+        }
+    }
 }
 
 #[test]
