@@ -1021,6 +1021,65 @@ test("keeps the latest history request when an older range finishes later", asyn
   await expect(page.getByRole("cell", { name: "2026-09-01", exact: true })).toHaveCount(0);
 });
 
+test("skips unsupported project scans and keeps the chosen period for activity", async ({ page }) => {
+  await injectMixedSources(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const scan = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      window.__CCSTATS_TEST_CALLS__!.push(`projects:${source}:${range}`);
+      if (source === "cursor") throw new Error("Source does not support project drilldown");
+      return scan(source, range);
+    };
+  });
+
+  const source = page.getByLabel("Usage source");
+  await source.selectOption("claude");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
+  await source.selectOption("cursor");
+  const unavailable = page.getByRole("heading", { name: "Projects unavailable for Cursor" });
+  await expect(unavailable).toBeVisible();
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeDisabled();
+  await expect(unavailable).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toHaveCount(0);
+  await page.getByRole("button", { name: "View activity" }).click();
+  await expect(page.getByRole("heading", { name: "Turn and tool evidence" })).toBeVisible();
+  await expect(source).toHaveValue("cursor");
+  await expect(page.getByRole("button", { name: "This week" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(unavailable).toBeVisible();
+  await source.selectOption("claude");
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeEnabled();
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__!.filter((call) => call.startsWith("projects:"))))
+    .toEqual(["projects:claude:today", "projects:claude:this_week"]);
+});
+
+test("keeps genuine project read failures retryable", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const scan = bridge.projectDrilldown;
+    bridge.projectDrilldown = async () => {
+      bridge.projectDrilldown = scan;
+      throw new Error("Project read denied");
+    };
+  });
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Project read denied");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
+});
+
 test("requires a concrete source for project drilldown", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
