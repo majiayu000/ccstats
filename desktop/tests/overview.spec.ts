@@ -635,6 +635,50 @@ test("drills from a project into its real sessions", async ({ page }) => {
   await expect(page.getByText(/Source summary/)).toBeVisible();
 });
 
+test("keeps a missing project path selectable and distinct from a named project", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      const named = data.projects[0];
+      named.project_name = "Unknown project";
+      named.project_path = "/work/Unknown project";
+      named.sessions[0].project_path = named.project_path;
+      const metrics = {
+        ...named.metrics, cost: null, cost_usd: null, pricing_source: "unknown",
+        tokens: { ...named.metrics.tokens, input_tokens: 40, output_tokens: 0, reasoning_tokens: 0, cache_read_tokens: 0, cache_hit_rate: 0, total_tokens: 40 },
+      };
+      data.projects.push({
+        ...named, project_name: "", project_path: "", metrics,
+        sessions: [{ ...named.sessions[0], session_id: "no-path-session", project_path: "", metrics }],
+      });
+      return data;
+    };
+  });
+
+  const missing = "Unknown project (no path recorded)";
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  const named = page.getByRole("button", { name: "Unknown project", exact: true });
+  const unassigned = page.getByRole("button", { name: missing, exact: true });
+  await named.click();
+  await expect(page.locator(".session-identity")).toHaveText("session-abc123");
+  await named.press("Tab");
+  await expect(unassigned).toBeFocused();
+  await unassigned.press("Enter");
+  await expect(page.getByRole("heading", { name: missing })).toBeVisible();
+  await expect(page.locator(".session-identity")).toHaveText("no-path-session");
+  await expect(page.locator(".session-list dl")).toContainText("40");
+  await expect(unassigned).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const rows = page.locator(".consumer-pane").filter({ hasText: "Projects" }).locator("tbody tr");
+  await expect(rows.locator(".identity-cell")).toHaveText(["Unknown project", missing]);
+  await expect(rows.locator("td:nth-child(4)")).toHaveText(["96.8%", "3.2%"]);
+});
+
 async function openSession(page: Page) {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByRole("button", { name: "ccstats", exact: true }).click();
