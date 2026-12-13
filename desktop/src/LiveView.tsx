@@ -6,6 +6,7 @@ import {
   type CostSummary,
   type DesktopBridge,
   type SourceDescriptor,
+  type SourceDiagnosticDescriptor,
   type UsageOverview,
 } from "./bridge";
 import { errorMessage, formatCost, formatTokens } from "./format";
@@ -15,6 +16,7 @@ export function useLiveUsage(
   sources: SourceDescriptor[],
   selectedSource: string,
   active: boolean,
+  onDiagnostics: (rows: SourceDiagnosticDescriptor[]) => void,
 ) {
   const [overview, setOverview] = useState<UsageOverview | null>(null);
   const [start, setStart] = useState<{ scope: string; summary: CostSummary; at: string } | null>(null);
@@ -25,12 +27,13 @@ export function useLiveUsage(
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
 
-  const refresh = useCallback(async (resetBaseline = false) => {
+  const refresh = useCallback(async (resetBaseline = false, poll?: { active: boolean }) => {
     if (!selectedSource || (!resetBaseline && refreshingRef.current)) return;
     const request = ++requestId.current;
+    const isCurrent = () => request === requestId.current && poll?.active !== false;
     refreshingRef.current = true;
     setRefreshing(true);
-    setError(null);
+    if (!poll) setError(null);
     if (resetBaseline) {
       setOverview(null);
       setStart(null);
@@ -38,13 +41,17 @@ export function useLiveUsage(
     }
     try {
       const findings = selectedSource === "all" ? await bridge.sourceDiagnostics() : [];
+      // Check the request and polling lifetime before publishing readiness or starting a scan.
+      if (!isCurrent()) return;
+      if (selectedSource === "all") onDiagnostics(findings);
       const names = readySourcesForAggregation(sources, findings);
       if (selectedSource === "all" && names.length === 0) throw new Error("No detected or configured sources are ready to aggregate.");
       const next = selectedSource === "all" ? aggregateUsageOverviews(await bridge.usageOverviews(names)) : await bridge.usageOverview(selectedSource);
       const today = next.summaries.find((summary) => summary.range === "today");
       if (!today) throw new Error("Today is missing from the usage response.");
-      if (request !== requestId.current) return;
+      if (!isCurrent()) return;
       const now = new Date().toISOString();
+      setError(null);
       setOverview(next);
       setUpdatedAt(now);
       // A scan's day follows the ledger timezone. Never subtract across days,
@@ -54,14 +61,14 @@ export function useLiveUsage(
         ? previous
         : { scope, summary: today, at: now });
     } catch (nextError) {
-      if (request === requestId.current) setError(errorMessage(nextError));
+      if (isCurrent()) setError(errorMessage(nextError));
     } finally {
       if (request === requestId.current) {
         refreshingRef.current = false;
         setRefreshing(false);
       }
     }
-  }, [bridge, selectedSource, sources]);
+  }, [bridge, onDiagnostics, selectedSource, sources]);
 
   useEffect(() => {
     if (!active || !selectedSource) return;
@@ -76,8 +83,13 @@ export function useLiveUsage(
 
   useEffect(() => {
     if (!active || !monitoring) return;
-    const timer = window.setInterval(() => void refresh(false), 15_000);
-    return () => window.clearInterval(timer);
+    // Resume starts a new lifetime. Never revive an old poll or invalidate manual refreshes.
+    const poll = { active: true };
+    const timer = window.setInterval(() => void refresh(false, poll), 15_000);
+    return () => {
+      poll.active = false;
+      window.clearInterval(timer);
+    };
   }, [active, monitoring, refresh]);
 
   return {

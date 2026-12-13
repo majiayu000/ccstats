@@ -682,7 +682,7 @@ export default function App() {
   }, [bridge]);
 
   useEffect(() => { void initialize(); }, [initialize]);
-  const live = useLiveUsage(bridge, sources, selectedSource, view === "live");
+  const live = useLiveUsage(bridge, sources, selectedSource, view === "live", setDiagnostics);
 
   const summary = overview?.summaries.find((item) => item.range === selectedRange) ?? null;
   const monthlySummary = overview?.summaries.find((item) => item.range === "this_month") ?? null;

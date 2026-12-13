@@ -398,6 +398,7 @@ test("rebases Live when All Sources changes membership", async ({ page }) => {
   await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
   await page.getByRole("button", { name: "Live", exact: true }).click();
   await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+  await expect(page.getByText("3 registered · 2 ready")).toBeVisible();
   await page.evaluate(() => {
     const bridge = window.__CCSTATS_TEST_BRIDGE__!;
     const diagnostics = bridge.sourceDiagnostics;
@@ -405,8 +406,98 @@ test("rebases Live when All Sources changes membership", async ({ page }) => {
   });
   await page.clock.fastForward(15_000);
   await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+  await expect(page.getByText("3 registered · 1 ready")).toBeVisible();
   await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
   await expect(page.getByTestId("live-cost-delta")).toContainText("Cost delta unavailable");
+
+  await page.evaluate(() => { window.__CCSTATS_TEST_BRIDGE__!.sourceDiagnostics = async () => []; });
+  await page.clock.fastForward(15_000);
+  await expect(page.getByText("3 registered · 0 ready")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("showing the last trusted snapshot");
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+});
+
+for (const action of ["switching source", "pausing and resuming"] as const) {
+  test(`ignores pending Live discovery after ${action}`, async ({ page }) => {
+    await page.clock.install();
+    await injectMixedSources(page);
+    await page.goto("/");
+    await page.getByLabel("Usage source").selectOption("all");
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+    await page.evaluate(() => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const discover = bridge.sourceDiagnostics;
+      window.__CCSTATS_TEST_CALLS__!.length = 0;
+      bridge.sourceDiagnostics = async () => {
+        bridge.sourceDiagnostics = discover;
+        const rows = await discover();
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-live-discovery", () => resolve(), { once: true });
+        });
+        return rows.filter((row) => row.name !== "cursor");
+      };
+    });
+
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeDisabled();
+    if (action === "switching source") {
+      await page.getByLabel("Usage source").selectOption("codex");
+      await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+    } else {
+      await page.getByRole("button", { name: "Pause monitoring" }).click();
+      await page.getByRole("button", { name: "Resume monitoring" }).click();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-live-discovery")));
+
+    await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeEnabled();
+    expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(action === "switching source" ? ["codex"] : []);
+    await expect(page.getByText("3 registered · 2 ready")).toBeVisible();
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+
+    if (action === "pausing and resuming") {
+      await page.clock.fastForward(15_000);
+      await expect.poll(() => page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(["usageOverviews", "codex", "cursor"]);
+    }
+  });
+}
+
+test("a paused poll preserves the last warning and allows manual refresh", async ({ page }) => {
+  await page.clock.install();
+  await injectBridge(page, { liveGrowth: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  const total = page.getByTestId("live-total-tokens");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await expect(total).toHaveText("1,240");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverview;
+    let reads = 0;
+    bridge.usageOverview = async (source) => {
+      if (++reads === 1) throw new Error("Latest scan failed");
+      bridge.usageOverview = original;
+      const snapshot = await original(source);
+      await new Promise<void>((resolve) => {
+        window.addEventListener("finish-paused-scan", () => resolve(), { once: true });
+      });
+      return snapshot;
+    };
+  });
+
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole("alert")).toContainText("Latest scan failed");
+  await page.clock.fastForward(15_000);
+  await expect(refresh).toBeDisabled();
+  await page.getByRole("button", { name: "Pause monitoring" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-paused-scan")));
+
+  await expect(refresh).toBeEnabled();
+  await expect(total).toHaveText("1,240");
+  await expect(page.getByRole("alert")).toContainText("Latest scan failed");
+  await refresh.click();
+  await expect(total).toHaveText("1,740");
+  await expect(page.getByRole("button", { name: "Resume monitoring" })).toBeVisible();
 });
 
 test("persists this machine and imports a remote machine rollup", { tag: "@desktop-handover" }, async ({ page }) => {
