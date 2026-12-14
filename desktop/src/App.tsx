@@ -474,10 +474,12 @@ function formatTimestamp(value: string | null) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }: {
+function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onBudgetChange, onRetry }: {
   quota: CodexQuotaOverview | null;
   quotaError: string | null;
   monthly: CostSummary | null;
+  monthlyError: string | null;
+  onRetry: () => void;
   budget: string;
   onBudgetChange: (value: string) => void;
 }) {
@@ -527,6 +529,12 @@ function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }:
 
         <section className="work-pane limit-pane" aria-labelledby="budget-title">
           <header className="pane-heading"><div><h3 id="budget-title">Monthly budget</h3><p>Forecast from confirmed month-to-date cost.</p></div></header>
+          {!monthly ? (
+            <div className="inline-warning">
+              <p role="alert">{monthlyError === null ? "This month is missing from the usage response." : `Monthly usage unavailable: ${monthlyError}`}</p>
+              <button type="button" onClick={onRetry}>Try again</button>
+            </div>
+          ) : null}
           <label className="budget-input">Monthly budget<input aria-label="Monthly budget" type="number" min="0.01" step="1" value={budget} onChange={(event) => onBudgetChange(event.target.value)} /></label>
           {!validLimit ? <p className="inline-warning">Enter a positive monthly budget.</p> : null}
           {validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
@@ -536,7 +544,7 @@ function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }:
             <div><dt>Month-end forecast</dt><dd>{spentPrefix}{formatCost(projected, monthly?.currency ?? "USD")}</dd></div>
             <div><dt>Status</dt><dd>{budgetStatus}</dd></div>
           </dl>
-          <p className="limit-note">{daysElapsed} of {daysInMonth} days elapsed. Unknown costs remain unknown.</p>
+          <p className="limit-note">{daysElapsed && daysInMonth ? `${daysElapsed} of ${daysInMonth} days elapsed. ` : null}Unknown costs remain unknown.</p>
         </section>
       </div>
     </section>
@@ -556,6 +564,7 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState<SourceDiagnosticDescriptor[] | null>(null);
   const [quotaOverview, setQuotaOverview] = useState<CodexQuotaOverview | null>(null);
   const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [monthlyError, setMonthlyError] = useState<string | null>(null);
   const [monthlyBudget, setMonthlyBudget] = useState("100");
   const [insightHistory, setInsightHistory] = useState<UsageHistory | null>(null);
   const [insightProjects, setInsightProjects] = useState<ProjectDrilldownSummary | null>(null);
@@ -627,8 +636,9 @@ export default function App() {
           bridge.codexQuotaOverview(),
         ]);
         if (request !== requestId.current) return;
-        if (nextOverview.status === "rejected") throw nextOverview.reason;
-        setOverview(nextOverview.value);
+        // The selected usage source and the provider's weekly quota are independent reads.
+        setOverview(nextOverview.status === "fulfilled" ? nextOverview.value : null);
+        setMonthlyError(nextOverview.status === "rejected" ? errorMessage(nextOverview.reason) : null);
         if (nextQuota.status === "fulfilled") {
           setQuotaOverview(nextQuota.value);
           setQuotaError(null);
@@ -800,7 +810,7 @@ export default function App() {
           ) : view === "top" ? (
             summary && overview ? <TopInsightsView overview={overview} summary={summary} history={insightHistory} projects={insightProjects} warnings={insightWarnings} /> : null
           ) : view === "limits" ? (
-            <QuotaBudgetView quota={quotaOverview} quotaError={quotaError} monthly={monthlySummary} budget={monthlyBudget} onBudgetChange={setMonthlyBudget} />
+            <QuotaBudgetView quota={quotaOverview} quotaError={quotaError} monthly={monthlySummary} monthlyError={monthlyError} budget={monthlyBudget} onBudgetChange={setMonthlyBudget} onRetry={retry} />
           ) : view === "diagnostics" ? (
             diagnostics ? <DiagnosticsView rows={diagnostics} /> : null
           ) : view === "projects" ? (

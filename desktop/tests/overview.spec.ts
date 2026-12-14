@@ -238,6 +238,68 @@ test("keeps monthly budget available when quota is unavailable", { tag: "@deskto
   await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
 });
 
+test("keeps fresh quota visible when monthly usage fails and retries without stale spend", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await page.getByRole("spinbutton", { name: "Monthly budget" }).fill("1000");
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    const quota = bridge.codexQuotaOverview;
+    bridge.usageOverview = async () => {
+      bridge.usageOverview = read;
+      throw new Error("Ledger busy");
+    };
+    bridge.codexQuotaOverview = async () => {
+      const result = await quota();
+      return { ...result, quota: { ...result.quota, used_pct: 40, remaining_pct: 60 } };
+    };
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByRole("alert")).toContainText("Ledger busy");
+  await expect(page.getByTestId("quota-used")).toHaveText("40.0%");
+  await expect(page.getByTestId("budget-spent")).toHaveText("Unknown");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("Unknown");
+  await expect(page.getByRole("progressbar", { name: "Monthly budget used" })).toHaveCount(0);
+  await expect(page.getByText(/days elapsed/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("distinguishes a missing monthly summary from a zero spend", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let missing = true;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      if (missing) {
+        missing = false;
+        return { ...result, summaries: result.summaries.filter((row) => row.range !== "this_month") };
+      }
+      return { ...result, summaries: result.summaries.map((row) =>
+        row.range === "this_month" ? { ...row, cost: 0, cost_usd: 0 } : row) };
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByRole("alert")).toContainText("This month is missing");
+  await expect(page.getByTestId("quota-used")).toHaveText("25.0%");
+  await expect(page.getByText(/days elapsed/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$0.00");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$100.00");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("does not present a lower-bound monthly cost as exact budget spend", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.addInitScript(() => {
@@ -703,6 +765,24 @@ async function corruptCursorCredentials(page: Page) {
 }
 
 const cursorCredentialError = "Cursor: Failed to parse credentials file: invalid TOML";
+
+test("reports both Limits failures without scanning a partially ready source list", async ({ page }) => {
+  await injectMixedSources(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("quota-used")).toHaveText("25.0%");
+  await corruptCursorCredentials(page);
+  await page.evaluate(() => {
+    window.__CCSTATS_TEST_BRIDGE__!.codexQuotaOverview = async () => { throw new Error("Weekly snapshot unavailable"); };
+  });
+  await page.getByLabel("Usage source").selectOption("all");
+
+  await expect(page.getByRole("alert")).toContainText(cursorCredentialError);
+  await expect(page.getByText("Weekly snapshot unavailable")).toBeVisible();
+  await expect(page.getByTestId("quota-used")).toHaveCount(0);
+  await expect(page.getByTestId("budget-spent")).toHaveText("Unknown");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
+});
 
 test("rejects mixed ready/error diagnostics when refreshing All Sources", async ({ page }) => {
   await injectMixedSources(page);
