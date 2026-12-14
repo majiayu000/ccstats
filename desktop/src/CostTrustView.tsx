@@ -1,5 +1,5 @@
 import { hasExactCost, type CostSummary, type UsageOverview, type UsageRange } from "./bridge";
-import { formatCost, formatTokens } from "./format";
+import { costIsLowerBound, displayedCost, formatCost, formatTokens } from "./format";
 
 const PRICING_EVIDENCE: Record<string, { label: string; detail: string }> = {
   recorded: { label: "Source-recorded", detail: "The source supplied the monetary amount. It is preserved as recorded, not described as an invoice." },
@@ -33,13 +33,9 @@ function coverageLabel(summary: CostSummary) {
 
 function trustStatus(summary: CostSummary) {
   if (summary.cost === null) return { label: "Unpriced", tone: "unknown-cost" };
-  if (summary.api_equivalent_cost_coverage?.cost_is_lower_bound) return { label: "Lower bound", tone: "unknown-cost" };
+  if (costIsLowerBound(summary)) return { label: "Lower bound", tone: "unknown-cost" };
   if (!hasExactCost(summary)) return { label: "Review", tone: "unknown-cost" };
   return { label: "Cost available", tone: "known-cost" };
-}
-
-function evidenceCost(summary: CostSummary) {
-  return `${summary.api_equivalent_cost_coverage?.cost_is_lower_bound ? "≥ " : ""}${formatCost(summary.cost, summary.currency)}`;
 }
 
 export function CostTrustView({ overview, summary, range }: {
@@ -64,10 +60,10 @@ export function CostTrustView({ overview, summary, range }: {
       </header>
 
       <dl className="trust-summary">
-        <div><dt>Displayed cost</dt><dd data-testid="trust-displayed-cost">{evidenceCost(summary)}</dd><small>{summary.currency}</small></div>
+        <div><dt>Displayed cost</dt><dd data-testid="trust-displayed-cost" className={status.tone}>{displayedCost(summary)}</dd><small>{summary.currency}</small></div>
         <div><dt>Pricing evidence</dt><dd data-testid="trust-pricing-source">{evidence.label}</dd><small>{summary.pricing_source}</small></div>
         <div><dt>Usage basis</dt><dd>{usageBasis(summary.cost_kind)}</dd><small>{summary.cost_kind}</small></div>
-        <div><dt>API-equivalent coverage</dt><dd data-testid="trust-coverage">{coverageLabel(summary)}</dd><small>{summary.api_equivalent_cost_coverage?.cost_is_lower_bound ? "Displayed cost is a lower bound" : "Only shown when the source defines this boundary"}</small></div>
+        <div><dt>API-equivalent coverage</dt><dd data-testid="trust-coverage">{coverageLabel(summary)}</dd><small>{costIsLowerBound(summary) ? "Displayed cost is a lower bound" : "Only shown when the source defines this boundary"}</small></div>
       </dl>
 
       <section className="work-pane trust-explanation" aria-label="Pricing evidence explanation">
@@ -88,7 +84,7 @@ export function CostTrustView({ overview, summary, range }: {
                   <td>{pricingEvidence(row.summary.pricing_source).label}</td>
                   <td>{coverageLabel(row.summary)}</td>
                   <td>{formatTokens(row.summary.tokens.total_tokens)}</td>
-                  <td className={row.summary.cost === null || row.summary.api_equivalent_cost_coverage?.cost_is_lower_bound ? "unknown-cost" : "known-cost"}>{evidenceCost(row.summary)}</td>
+                  <td className={hasExactCost(row.summary) ? "known-cost" : "unknown-cost"}>{displayedCost(row.summary)}</td>
                   <td>{row.summary.estimated_cost === null ? "—" : formatCost(row.summary.estimated_cost, row.summary.currency)}</td>
                 </tr>
               ))}
@@ -110,7 +106,7 @@ export function CostTrustView({ overview, summary, range }: {
                     <td>{usageBasis(model.cost_kind)}</td>
                     <td>{pricingEvidence(model.pricing_source).label}</td>
                     <td>{formatTokens(model.tokens.total_tokens)}</td>
-                    <td className={hasExactCost(summary) && hasExactCost(model) ? "known-cost" : "unknown-cost"}>{summary.api_equivalent_cost_coverage?.cost_is_lower_bound ? "≥ " : model.cost !== null && (!hasExactCost(summary) || !hasExactCost(model)) ? "≈ " : ""}{formatCost(model.cost, summary.currency)}</td>
+                    <td className={hasExactCost(summary) && hasExactCost(model) ? "known-cost" : "unknown-cost"}>{displayedCost(summary, model)}</td>
                     <td>{model.estimated_cost === null ? "—" : formatCost(model.estimated_cost, summary.currency)}</td>
                   </tr>
                 ))}

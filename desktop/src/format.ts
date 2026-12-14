@@ -1,3 +1,5 @@
+import { hasExactCost, type CostSummary, type ModelCostSummary } from "./bridge";
+
 const integer = new Intl.NumberFormat("en-US");
 
 export function formatTokens(value: number) {
@@ -16,6 +18,18 @@ export function formatCost(value: number | null, currency: string) {
   } catch {
     return "Invalid currency";
   }
+}
+
+export function costIsLowerBound(summary: CostSummary) {
+  return summary.cost !== null && summary.api_equivalent_cost_coverage?.cost_is_lower_bound === true;
+}
+
+export function displayedCost(summary: CostSummary, model?: ModelCostSummary) {
+  const row = model ?? summary;
+  const amount = formatCost(row.cost, summary.currency);
+  if (row.cost === null) return amount;
+  if (costIsLowerBound(summary)) return `≥ ${amount}`;
+  return hasExactCost(summary) && hasExactCost(row) ? amount : `≈ ${amount}`;
 }
 
 export function errorMessage(error: unknown) {
