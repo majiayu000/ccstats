@@ -433,6 +433,7 @@ function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }) {
   const detected = rows.filter((row) => row.status === "detected").length;
   const configured = rows.filter((row) => row.status === "configured").length;
   const missing = rows.filter((row) => row.status === "missing").length;
+  const errors = rows.filter((row) => row.status === "error").length;
 
   return (
     <section className="work-pane table-pane diagnostics-pane" aria-labelledby="diagnostics-title">
@@ -444,6 +445,7 @@ function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }) {
         <strong>{`${detected} detected`}</strong>
         <strong>{`${configured} configured`}</strong>
         <strong>{`${missing} missing`}</strong>
+        <strong>{`${errors} ${errors === 1 ? "error" : "errors"}`}</strong>
       </div>
       <div className="table-scroll">
         <table>
