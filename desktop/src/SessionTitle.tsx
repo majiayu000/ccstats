@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { SessionDrilldown, SessionTitle as SourceTitle } from "./bridge";
 import { errorMessage } from "./format";
 
@@ -23,19 +23,33 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
   const [draft, setDraft] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
   const inputId = useId();
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const timestamp = new Date(session.first_timestamp).toLocaleString();
   const fallback = `${projectName || source} · ${timestamp} · ${session.session_id.slice(0, 8)}`;
   const title = saved.title ?? sourceTitle?.text ?? fallback;
   const origin = saved.title !== null ? "Manual title" : sourceTitle?.origin === "source_title"
     ? "Source title" : sourceTitle?.origin === "source_summary" ? "Source summary" : "Session label";
 
+  // Only the session whose action removed the focused control should take focus.
+  useLayoutEffect(() => {
+    if (!returnFocus.current) return;
+    returnFocus.current = false;
+    renameButton.current?.focus();
+  }, [editing, saved]);
+
+  function showTitle(next = saved) {
+    returnFocus.current = !next.error;
+    setSaved(next);
+    setWriteError(null);
+    setEditing(false);
+  }
+
   function persist(value: string | null) {
     try {
       if (value === null) window.localStorage.removeItem(storageKey);
       else window.localStorage.setItem(storageKey, value);
-      setSaved({ title: value, error: null });
-      setWriteError(null);
-      setEditing(false);
+      showTitle({ title: value, error: null });
     } catch (error) {
       setWriteError(`Title could not be saved: ${errorMessage(error)}`);
     }
@@ -47,7 +61,7 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
       <span>{origin} · Last active {new Date(session.last_timestamp).toLocaleString()}</span>
       <code className="session-identity">{session.session_id}</code>
       {saved.error ? <div role="alert" className="session-title-error">
-        <p>{saved.error}</p><button type="button" onClick={() => setSaved(readOverride(storageKey))}>Retry saved title</button>
+        <p>{saved.error}</p><button type="button" onClick={() => showTitle(readOverride(storageKey))}>Retry saved title</button>
       </div> : editing ? (
         <form className="session-title-editor" onSubmit={(event) => {
           event.preventDefault();
@@ -60,12 +74,12 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
           <p>Saved only in this app on this device. Original chats and usage totals stay unchanged.</p>
           <div className="session-title-actions">
             <button type="submit">Save title</button>
-            <button type="button" onClick={() => { setEditing(false); setWriteError(null); }}>Cancel</button>
+            <button type="button" onClick={() => showTitle()}>Cancel</button>
           </div>
         </form>
       ) : (
         <div className="session-title-actions">
-          <button type="button" aria-label={`Rename session ${session.session_id}`} onClick={() => {
+          <button ref={renameButton} type="button" aria-label={`Rename session ${session.session_id}`} onClick={() => {
             setDraft(saved.title ?? sourceTitle?.text ?? ""); setWriteError(null); setEditing(true);
           }}>Rename</button>
           {saved.title !== null && <button type="button" onClick={() => persist(null)}>Use source title</button>}

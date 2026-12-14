@@ -182,11 +182,16 @@ fn handle_project(source: &dyn Source, ctx: &CommandContext<'_>) {
 }
 
 fn render_project(projects: &[ProjectStats], source: &dyn Source, ctx: &CommandContext<'_>) {
+    // Project output sorts by cost even without a Cost column. Load only
+    // after a supported source produced rows; never refresh prices or FX.
+    let hidden_prices =
+        (!ctx.cli.show_cost()).then(|| PricingDb::for_hidden_ranking(ctx.cli.strict_pricing));
+    let pricing_db = hidden_prices.as_ref().unwrap_or(ctx.pricing_db);
     match ctx.cli.output_format() {
         OutputFormat::Csv => {
             let csv = output_project_csv(
                 projects,
-                ctx.pricing_db,
+                pricing_db,
                 ctx.cli.sort_order(),
                 ctx.cli.show_cost(),
                 source.capabilities().has_cache_read,
@@ -197,7 +202,7 @@ fn render_project(projects: &[ProjectStats], source: &dyn Source, ctx: &CommandC
         OutputFormat::Json => {
             let json = output_project_json(
                 projects,
-                ctx.pricing_db,
+                pricing_db,
                 ctx.cli.sort_order(),
                 ctx.cli.show_cost(),
                 source.capabilities().has_cache_read,
@@ -207,7 +212,7 @@ fn render_project(projects: &[ProjectStats], source: &dyn Source, ctx: &CommandC
         }
         OutputFormat::Table => print_project_table(
             projects,
-            ctx.pricing_db,
+            pricing_db,
             ProjectTableOptions {
                 order: ctx.cli.sort_order(),
                 use_color: ctx.cli.use_color(),

@@ -168,6 +168,37 @@ test("separates model turns from independently counted tool calls", { tag: "@des
   await expect(page.getByTestId("activity-turn-count")).toHaveText("2");
 });
 
+test("explains signed provider adjustments on individual turns even when they cancel out", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.turnToolBreakdown;
+    bridge.turnToolBreakdown = async (source, range) => {
+      const result = await original(source, range);
+      if (range === "today") {
+        result.turns.forEach(({ tokens }, index) => {
+          const adjustment = index === 0 ? 25 : -25;
+          tokens.reported_total_adjustment = adjustment;
+          tokens.total_tokens += adjustment;
+        });
+      } else if (range === "this_week") {
+        // Keep one explicit zero and simulate a missing field on the other row.
+        Reflect.deleteProperty(result.turns[1].tokens, "reported_total_adjustment");
+      }
+      return result;
+    };
+  });
+
+  await page.getByRole("button", { name: "Turns & tools" }).click();
+  const totals = page.getByRole("region", { name: "Recent model turns" }).locator("tbody td:last-child");
+  await expect(totals).toHaveText([/^625\s*Provider adjustment: \+25$/, /^575\s*Provider adjustment: -25$/]);
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
+
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(totals).toHaveText(["600", "600"]);
+});
+
 test("shows source diagnostics and actionable setup guidance", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
@@ -179,6 +210,36 @@ test("shows source diagnostics and actionable setup guidance", { tag: "@desktop-
   await expect(page.getByText("1 missing")).toBeVisible();
   await expect(page.getByRole("cell", { name: "Claude Code" })).toBeVisible();
   await expect(page.getByText("Run Codex once")).toBeVisible();
+});
+
+test("counts failed source diagnostics separately and updates the totals on refresh", async ({ page }) => {
+  await injectBridge(page, { noReadySources: true });
+  await page.goto("/");
+  const totals = page.getByLabel("Diagnostic totals").locator("strong");
+  await expect(totals).toHaveText(["0 detected", "0 configured", "2 missing", "0 errors"]);
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    let failures = 2;
+    bridge.sourceDiagnostics = async () => {
+      const count = failures--;
+      return (await discover()).map((row, index) => index < count
+        ? { ...row, status: "error" as const, detail: "Discovery failed" }
+        : row);
+    };
+  });
+
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "0 missing", "2 errors"]);
+  await expect(page.getByText("Discovery failed")).toHaveCount(2);
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "1 missing", "1 error"]);
+  await expect(page.getByText("Run Codex once")).toBeVisible();
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "2 missing", "0 errors"]);
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
 });
 
 test("shows Codex quota and calculates a monthly budget", { tag: "@desktop-handover" }, async ({ page }) => {
@@ -205,6 +266,68 @@ test("keeps monthly budget available when quota is unavailable", { tag: "@deskto
 
   await expect(page.getByText("No current Codex weekly quota snapshot")).toBeVisible();
   await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+});
+
+test("keeps fresh quota visible when monthly usage fails and retries without stale spend", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await page.getByRole("spinbutton", { name: "Monthly budget" }).fill("1000");
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    const quota = bridge.codexQuotaOverview;
+    bridge.usageOverview = async () => {
+      bridge.usageOverview = read;
+      throw new Error("Ledger busy");
+    };
+    bridge.codexQuotaOverview = async () => {
+      const result = await quota();
+      return { ...result, quota: { ...result.quota, used_pct: 40, remaining_pct: 60 } };
+    };
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByRole("alert")).toContainText("Ledger busy");
+  await expect(page.getByTestId("quota-used")).toHaveText("40.0%");
+  await expect(page.getByTestId("budget-spent")).toHaveText("Unknown");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("Unknown");
+  await expect(page.getByRole("progressbar", { name: "Monthly budget used" })).toHaveCount(0);
+  await expect(page.getByText(/days elapsed/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("distinguishes a missing monthly summary from a zero spend", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let missing = true;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      if (missing) {
+        missing = false;
+        return { ...result, summaries: result.summaries.filter((row) => row.range !== "this_month") };
+      }
+      return { ...result, summaries: result.summaries.map((row) =>
+        row.range === "this_month" ? { ...row, cost: 0, cost_usd: 0 } : row) };
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByRole("alert")).toContainText("This month is missing");
+  await expect(page.getByTestId("quota-used")).toHaveText("25.0%");
+  await expect(page.getByText(/days elapsed/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$0.00");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$100.00");
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("does not present a lower-bound monthly cost as exact budget spend", { tag: "@desktop-handover" }, async ({ page }) => {
@@ -235,10 +358,51 @@ test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "claude-sonnet-4-6" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
   await expect(page.getByText("Usage spike detected")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Usage spike comparison" })).toContainText("Average of 4 prior daily totals");
   await expect(page.getByTestId("anomaly-change")).toContainText("393.2%");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("distinguishes unreadable, sparse and unrequested spike history", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageHistory;
+    let reads = 0;
+    bridge.usageHistory = async (source, range) => {
+      if (++reads === 1) throw new Error("Daily records unavailable");
+      const history = await original(source, range);
+      const points = history.points.map((point, index) => ({
+        ...point, date: ["2028-02-01", "2028-02-07", "2028-02-13", "2028-02-28", "2028-02-29"][index],
+      }));
+      return { ...history, as_of_date: "2028-02-29", points: reads === 2 ? points.slice(1) : points };
+    };
+  });
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const comparison = page.getByRole("status", { name: "Usage spike comparison" });
+  await expect(comparison).toContainText("Could not read usage history");
+  await expect(comparison).not.toContainText("Not enough history");
+  await expect(page.getByText("Daily records unavailable")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(comparison).toContainText("Not enough history");
+  await expect(comparison).not.toContainText("Average of");
+  await expect(page.getByText("Daily records unavailable")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(comparison).toContainText("Average of 3 prior daily totals");
+  await expect(comparison).toContainText("2028-02-28");
+  await expect(comparison.getByText("110", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("anomaly-change")).toHaveText("263.6%");
+
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(comparison).toContainText("Choose one source");
+  await expect(comparison).not.toContainText("Could not read");
 });
 
 test("monitors live growth, preserves trusted data on failure, and pauses polling", { tag: "@desktop-handover" }, async ({ page }) => {
@@ -357,6 +521,7 @@ test("rebases Live when All Sources changes membership", async ({ page }) => {
   await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
   await page.getByRole("button", { name: "Live", exact: true }).click();
   await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+  await expect(page.getByText("3 registered · 2 ready")).toBeVisible();
   await page.evaluate(() => {
     const bridge = window.__CCSTATS_TEST_BRIDGE__!;
     const diagnostics = bridge.sourceDiagnostics;
@@ -364,8 +529,98 @@ test("rebases Live when All Sources changes membership", async ({ page }) => {
   });
   await page.clock.fastForward(15_000);
   await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+  await expect(page.getByText("3 registered · 1 ready")).toBeVisible();
   await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
   await expect(page.getByTestId("live-cost-delta")).toContainText("Cost delta unavailable");
+
+  await page.evaluate(() => { window.__CCSTATS_TEST_BRIDGE__!.sourceDiagnostics = async () => []; });
+  await page.clock.fastForward(15_000);
+  await expect(page.getByText("3 registered · 0 ready")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("showing the last trusted snapshot");
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+});
+
+for (const action of ["switching source", "pausing and resuming"] as const) {
+  test(`ignores pending Live discovery after ${action}`, async ({ page }) => {
+    await page.clock.install();
+    await injectMixedSources(page);
+    await page.goto("/");
+    await page.getByLabel("Usage source").selectOption("all");
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(page.getByTestId("live-total-tokens")).toHaveText("2,480");
+    await page.evaluate(() => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const discover = bridge.sourceDiagnostics;
+      window.__CCSTATS_TEST_CALLS__!.length = 0;
+      bridge.sourceDiagnostics = async () => {
+        bridge.sourceDiagnostics = discover;
+        const rows = await discover();
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-live-discovery", () => resolve(), { once: true });
+        });
+        return rows.filter((row) => row.name !== "cursor");
+      };
+    });
+
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeDisabled();
+    if (action === "switching source") {
+      await page.getByLabel("Usage source").selectOption("codex");
+      await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+    } else {
+      await page.getByRole("button", { name: "Pause monitoring" }).click();
+      await page.getByRole("button", { name: "Resume monitoring" }).click();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-live-discovery")));
+
+    await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeEnabled();
+    expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(action === "switching source" ? ["codex"] : []);
+    await expect(page.getByText("3 registered · 2 ready")).toBeVisible();
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+
+    if (action === "pausing and resuming") {
+      await page.clock.fastForward(15_000);
+      await expect.poll(() => page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(["usageOverviews", "codex", "cursor"]);
+    }
+  });
+}
+
+test("a paused poll preserves the last warning and allows manual refresh", async ({ page }) => {
+  await page.clock.install();
+  await injectBridge(page, { liveGrowth: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  const total = page.getByTestId("live-total-tokens");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await expect(total).toHaveText("1,240");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverview;
+    let reads = 0;
+    bridge.usageOverview = async (source) => {
+      if (++reads === 1) throw new Error("Latest scan failed");
+      bridge.usageOverview = original;
+      const snapshot = await original(source);
+      await new Promise<void>((resolve) => {
+        window.addEventListener("finish-paused-scan", () => resolve(), { once: true });
+      });
+      return snapshot;
+    };
+  });
+
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole("alert")).toContainText("Latest scan failed");
+  await page.clock.fastForward(15_000);
+  await expect(refresh).toBeDisabled();
+  await page.getByRole("button", { name: "Pause monitoring" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-paused-scan")));
+
+  await expect(refresh).toBeEnabled();
+  await expect(total).toHaveText("1,240");
+  await expect(page.getByRole("alert")).toContainText("Latest scan failed");
+  await refresh.click();
+  await expect(total).toHaveText("1,740");
+  await expect(page.getByRole("button", { name: "Resume monitoring" })).toBeVisible();
 });
 
 test("persists this machine and imports a remote machine rollup", { tag: "@desktop-handover" }, async ({ page }) => {
@@ -458,6 +713,49 @@ test("refreshes discovery before aggregating all sources", async ({ page }) => {
   await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
 });
 
+for (const failCurrent of [false, true]) {
+  test(`skips a superseded All Sources scan when the latest Top request ${failCurrent ? "fails" : "succeeds"}`, async ({ page }) => {
+    await injectBridge(page);
+    await page.goto("/");
+    await page.getByLabel("Usage source").selectOption("all");
+    await page.getByRole("button", { name: "Top consumers" }).click();
+    const sources = page.getByRole("heading", { name: "Sources", exact: true });
+    await expect(sources).toBeVisible();
+
+    await page.evaluate((fail) => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const discover = bridge.sourceDiagnostics;
+      window.__CCSTATS_TEST_CALLS__!.length = 0;
+      let first = true;
+      bridge.sourceDiagnostics = async () => {
+        const stale = first;
+        first = false;
+        const rows = await discover();
+        if (!stale) {
+          return fail ? rows.map((row) => row.name === "codex"
+            ? { ...row, status: "error" as const, detail: "new discovery failed" } : row) : rows;
+        }
+        await new Promise<void>((resolve) => {
+          window.addEventListener("finish-old-discovery", () => resolve(), { once: true });
+        });
+        return rows.map((row) => ({ ...row, status: "detected" as const, files: 1 }));
+      };
+    }, failCurrent);
+
+    await page.getByRole("button", { name: "This week" }).click();
+    await expect(page.getByText("Checking source readiness…")).toBeVisible();
+    await page.getByRole("button", { name: "This month" }).click();
+    const result = failCurrent ? page.getByRole("alert") : sources;
+    await expect(result).toContainText(failCurrent ? "new discovery failed" : "Sources");
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-old-discovery")));
+
+    expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(failCurrent ? [] : ["claude"]);
+    await expect(page.getByText("2 registered · 1 ready")).toBeVisible();
+    await expect(result).toContainText(failCurrent ? "new discovery failed" : "Sources");
+    await expect(page.getByRole("row", { name: /OpenAI Codex/ })).toHaveCount(0);
+  });
+}
+
 async function injectMixedSources(page: Page) {
   await injectBridge(page);
   await page.addInitScript(() => {
@@ -497,6 +795,24 @@ async function corruptCursorCredentials(page: Page) {
 }
 
 const cursorCredentialError = "Cursor: Failed to parse credentials file: invalid TOML";
+
+test("reports both Limits failures without scanning a partially ready source list", async ({ page }) => {
+  await injectMixedSources(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("quota-used")).toHaveText("25.0%");
+  await corruptCursorCredentials(page);
+  await page.evaluate(() => {
+    window.__CCSTATS_TEST_BRIDGE__!.codexQuotaOverview = async () => { throw new Error("Weekly snapshot unavailable"); };
+  });
+  await page.getByLabel("Usage source").selectOption("all");
+
+  await expect(page.getByRole("alert")).toContainText(cursorCredentialError);
+  await expect(page.getByText("Weekly snapshot unavailable")).toBeVisible();
+  await expect(page.getByTestId("quota-used")).toHaveCount(0);
+  await expect(page.getByTestId("budget-spent")).toHaveText("Unknown");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
+});
 
 test("rejects mixed ready/error diagnostics when refreshing All Sources", async ({ page }) => {
   await injectMixedSources(page);
@@ -592,6 +908,50 @@ test("drills from a project into its real sessions", async ({ page }) => {
   await expect(page.getByText(/Source summary/)).toBeVisible();
 });
 
+test("keeps a missing project path selectable and distinct from a named project", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      const named = data.projects[0];
+      named.project_name = "Unknown project";
+      named.project_path = "/work/Unknown project";
+      named.sessions[0].project_path = named.project_path;
+      const metrics = {
+        ...named.metrics, cost: null, cost_usd: null, pricing_source: "unknown",
+        tokens: { ...named.metrics.tokens, input_tokens: 40, output_tokens: 0, reasoning_tokens: 0, cache_read_tokens: 0, cache_hit_rate: 0, total_tokens: 40 },
+      };
+      data.projects.push({
+        ...named, project_name: "", project_path: "", metrics,
+        sessions: [{ ...named.sessions[0], session_id: "no-path-session", project_path: "", metrics }],
+      });
+      return data;
+    };
+  });
+
+  const missing = "Unknown project (no path recorded)";
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  const named = page.getByRole("button", { name: "Unknown project", exact: true });
+  const unassigned = page.getByRole("button", { name: missing, exact: true });
+  await named.click();
+  await expect(page.locator(".session-identity")).toHaveText("session-abc123");
+  await named.press("Tab");
+  await expect(unassigned).toBeFocused();
+  await unassigned.press("Enter");
+  await expect(page.getByRole("heading", { name: missing })).toBeVisible();
+  await expect(page.locator(".session-identity")).toHaveText("no-path-session");
+  await expect(page.locator(".session-list dl")).toContainText("40");
+  await expect(unassigned).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const rows = page.locator(".consumer-pane").filter({ hasText: "Projects" }).locator("tbody tr");
+  await expect(rows.locator(".identity-cell")).toHaveText(["Unknown project", missing]);
+  await expect(rows.locator("td:nth-child(4)")).toHaveText(["96.8%", "3.2%"]);
+});
+
 async function openSession(page: Page) {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByRole("button", { name: "ccstats", exact: true }).click();
@@ -624,6 +984,45 @@ test("session titles persist locally, restore source names, and preserve usage a
   await page.reload();
   await openSession(page);
   await expect(page.locator(".session-title-text")).toHaveText("完善用量聚合");
+});
+
+test("returns keyboard focus to the same session after title actions", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      const project = data.projects[0];
+      project.sessions.push({ ...project.sessions[0], session_id: "session-second" });
+      project.session_count = project.sessions.length;
+      return data;
+    };
+  });
+  await openSession(page);
+
+  const first = page.getByRole("button", { name: "Rename session session-abc123" });
+  const second = page.getByRole("button", { name: "Rename session session-second" });
+  const input = page.getByLabel("Session title", { exact: true });
+  await first.press("Tab");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(input).toBeFocused();
+  await input.fill("Second session");
+  await input.press("Enter");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Use source title" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(second).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await input.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(second).toBeFocused();
 });
 
 test("missing session titles use project, first activity and short ID; empty edits do not save", async ({ page }) => {
@@ -679,6 +1078,7 @@ test("failed saved title reads report an error and can be retried", async ({ pag
   await page.getByRole("button", { name: "Retry saved title" }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Rename session session-abc123" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Rename session session-abc123" })).toBeFocused();
 });
 
 test("shows real history dates and exports CSV and JSON", async ({ page }) => {
@@ -694,6 +1094,52 @@ test("shows real history dates and exports CSV and JSON", async ({ page }) => {
     "claude:today:csv",
     "claude:today:json",
   ]);
+});
+
+test("keeps history visible and retries a failed export without reloading", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "History" }).click();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.exportHistory;
+    bridge.exportHistory = async () => {
+      bridge.exportHistory = original;
+      throw new Error("export unavailable");
+    };
+  });
+
+  const csv = page.getByRole("button", { name: "Export CSV" });
+  await csv.click();
+  await expect(page.getByRole("alert")).toHaveText("CSV export failed: export unavailable");
+  await expect(page.getByRole("row", { name: /2026-08-30/ })).toBeVisible();
+  const download = page.waitForEvent("download");
+  await csv.click();
+  expect((await download).suggestedFilename()).toBe("ccstats-claude-today.csv");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("ignores an old export failure after changing the history range", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "History" }).click();
+  await page.evaluate(() => {
+    window.__CCSTATS_TEST_BRIDGE__!.exportHistory = () => new Promise<string>((_, reject) => {
+      window.addEventListener("reject-export", () => reject(new Error("old export failed")), { once: true });
+    });
+  });
+
+  const json = page.getByRole("button", { name: "Export JSON" });
+  await json.click();
+  await expect(page.getByRole("button", { name: "Export CSV" })).toBeDisabled();
+  const week = page.getByRole("button", { name: "This week" });
+  await week.click();
+  await expect(week).toHaveAttribute("aria-pressed", "true");
+  await expect(json).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event("reject-export")));
+  await expect(json).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /2026-08-30/ })).toBeVisible();
 });
 
 test("keeps the latest history request when an older range finishes later", async ({ page }) => {
@@ -714,6 +1160,65 @@ test("keeps the latest history request when an older range finishes later", asyn
   await expect(page.getByRole("cell", { name: "2026-08-31", exact: true }).first()).toBeVisible();
   await page.waitForTimeout(150);
   await expect(page.getByRole("cell", { name: "2026-09-01", exact: true })).toHaveCount(0);
+});
+
+test("skips unsupported project scans and keeps the chosen period for activity", async ({ page }) => {
+  await injectMixedSources(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const scan = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      window.__CCSTATS_TEST_CALLS__!.push(`projects:${source}:${range}`);
+      if (source === "cursor") throw new Error("Source does not support project drilldown");
+      return scan(source, range);
+    };
+  });
+
+  const source = page.getByLabel("Usage source");
+  await source.selectOption("claude");
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
+  await source.selectOption("cursor");
+  const unavailable = page.getByRole("heading", { name: "Projects unavailable for Cursor" });
+  await expect(unavailable).toBeVisible();
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeDisabled();
+  await expect(unavailable).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toHaveCount(0);
+  await page.getByRole("button", { name: "View activity" }).click();
+  await expect(page.getByRole("heading", { name: "Turn and tool evidence" })).toBeVisible();
+  await expect(source).toHaveValue("cursor");
+  await expect(page.getByRole("button", { name: "This week" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(unavailable).toBeVisible();
+  await source.selectOption("claude");
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh ledger" })).toBeEnabled();
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__!.filter((call) => call.startsWith("projects:"))))
+    .toEqual(["projects:claude:today", "projects:claude:this_week"]);
+});
+
+test("keeps genuine project read failures retryable", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const scan = bridge.projectDrilldown;
+    bridge.projectDrilldown = async () => {
+      bridge.projectDrilldown = scan;
+      throw new Error("Project read denied");
+    };
+  });
+  await page.getByRole("button", { name: "Projects", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Project read denied");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Projects & sessions" })).toBeVisible();
 });
 
 test("requires a concrete source for project drilldown", async ({ page }) => {

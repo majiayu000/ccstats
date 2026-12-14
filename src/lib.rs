@@ -441,7 +441,15 @@ pub fn run_cli() {
         SourceCommand::Doctor | SourceCommand::Sources | SourceCommand::Diagnose
     ) || source_name.is_none();
     let needs_pricing = !metadata_only && (is_statusline || show_cost || cli.details);
-    let pricing_db = load_pricing_db(&cli, needs_pricing, is_statusline);
+    // Top ranks by cost even when the column is hidden. Use local prices
+    // without enabling pricing refreshes or currency conversion.
+    let hidden_top =
+        !metadata_only && !show_cost && matches!(source_cmd, SourceCommand::Top { .. });
+    let pricing_db = if hidden_top {
+        PricingDb::for_hidden_ranking(cli.strict_pricing)
+    } else {
+        load_pricing_db(&cli, needs_pricing, is_statusline)
+    };
     if let Some(source_name) = source_name {
         validate_source_breakdown(&cli, source_name, source_cmd);
         validate_codex_scope(cli.codex_scope, source_name);

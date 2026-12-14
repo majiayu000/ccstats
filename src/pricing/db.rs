@@ -111,6 +111,15 @@ impl PricingDb {
         })
     }
 
+    pub(crate) fn for_hidden_ranking(strict_unknown: bool) -> Self {
+        Self::try_load_quiet(true, strict_unknown).unwrap_or_else(|error| {
+            // A broken cache must not block a hidden report. Keep recorded
+            // costs, but do not silently substitute estimates for missing rates.
+            eprintln!("Warning: {error}; ranking without model price estimates");
+            Self::empty(true)
+        })
+    }
+
     pub(crate) fn try_load(offline: bool, strict_unknown: bool) -> Result<Self, PricingLoadError> {
         Self::load_internal(offline, strict_unknown, false)
     }

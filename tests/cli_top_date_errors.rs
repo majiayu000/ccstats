@@ -56,6 +56,175 @@ fn top_model_json_ranks_consumers_with_share() {
 }
 
 #[test]
+fn top_table_distinguishes_cost_ranking_from_token_shares() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let cache = home.join("cache");
+    for (project, model, tokens) in [
+        ("alpha", "claude-3-5-sonnet-20241022", 1000),
+        ("beta", "mystery-model", 9000),
+        ("gamma", "unpriced-model", 500),
+    ] {
+        write_file(
+            &home.join(format!(".claude/projects/{project}/session.jsonl")),
+            &serde_json::json!({
+                "timestamp": "2026-02-06T10:00:00Z",
+                "message": {
+                    "id": project, "model": model, "stop_reason": "end_turn",
+                    "usage": {"input_tokens": tokens, "output_tokens": 0}
+                }
+            })
+            .to_string(),
+        );
+    }
+    let table = |extra: &[&str]| {
+        let mut args = vec![
+            "top",
+            "-O",
+            "--source",
+            "claude",
+            "--strict-pricing",
+            "--no-color",
+        ];
+        args.extend_from_slice(extra);
+        let (ok, stdout, stderr) =
+            run_ccstats(&args, &[("HOME", home), ("XDG_CACHE_HOME", &cache)]);
+        assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+        String::from_utf8(stdout).unwrap()
+    };
+
+    assert!(table(&[]).contains("model(s) — by tokens"));
+    write_file(
+        &cache.join("ccstats/pricing.json"),
+        r#"{"claude-3-5-sonnet-20241022":{"input_cost_per_token":0.00001}}"#,
+    );
+    let mixed = table(&[]);
+    assert!(
+        mixed.contains("model(s) — by cost (unknown last); share by tokens"),
+        "{mixed}"
+    );
+    assert!(
+        table(&["--limit", "1"])
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("1 of 3 model(s) — by cost")
+    );
+
+    let hidden = table(&["--dim", "project", "--limit", "2", "--no-cost"]);
+    assert!(
+        hidden.contains("2 of 3 project(s) — by cost (unknown last); share by tokens"),
+        "{hidden}"
+    );
+    assert!(!hidden.contains('$'));
+    let mut rows = hidden
+        .lines()
+        .filter(|line| line.contains("alpha") || line.contains("beta"));
+    let first = rows.next().unwrap();
+    let second = rows.next().unwrap();
+    assert!(
+        first.contains("alpha") && first.contains("10.0%"),
+        "{first}"
+    );
+    assert!(
+        second.contains("beta") && second.contains("90.0%"),
+        "{second}"
+    );
+}
+
+#[test]
+fn top_hidden_cost_preserves_cached_ranking_and_strict_pricing() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let cache = home.join("cache");
+    let sonnet = "claude-3-5-sonnet-20241022";
+    let haiku = "claude-3-haiku-20240307";
+    for (project, model, tokens) in [("alpha", sonnet, 1000), ("beta", haiku, 9000)] {
+        write_file(
+            &home.join(format!(".claude/projects/{project}/session.jsonl")),
+            &serde_json::json!({
+                "timestamp": "2026-02-06T10:00:00Z",
+                "message": {
+                    "id": project, "model": model, "stop_reason": "end_turn",
+                    "usage": {"input_tokens": tokens, "output_tokens": 0}
+                }
+            })
+            .to_string(),
+        );
+    }
+    let top = |extra: &[&str]| -> Value {
+        let mut args = vec!["top", "-O", "--source", "claude", "--json"];
+        args.extend_from_slice(extra);
+        let (ok, stdout, stderr) =
+            run_ccstats(&args, &[("HOME", home), ("XDG_CACHE_HOME", &cache)]);
+        assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+        serde_json::from_slice(&stdout).unwrap()
+    };
+
+    // Strict pricing without a cache must not use built-in model rates.
+    let uncached = top(&["--strict-pricing", "--no-cost"]);
+    assert_eq!(uncached["share_basis"], "tokens");
+    assert_eq!(uncached["entries"][0]["name"], "3-haiku");
+    assert_eq!(uncached["entries"][0]["share_percent"], 90.0);
+
+    // These rates put Sonnet first, unlike the built-in fallback rates.
+    write_file(
+        &cache.join("ccstats/pricing.json"),
+        &serde_json::json!({
+            (sonnet): {"input_cost_per_token": 0.00001},
+            (haiku): {"input_cost_per_token": 0.0000001}
+        })
+        .to_string(),
+    );
+    let visible = top(&["--strict-pricing"]);
+    assert_eq!(visible["entries"][0]["name"], "3-5-sonnet");
+    assert_eq!(visible["entries"][0]["share_percent"], 91.74);
+    for hidden in [
+        top(&["--strict-pricing", "--no-cost"]),
+        top(&["--cost", "hide", "--currency", "CNY"]),
+    ] {
+        assert_eq!(hidden["share_basis"], "cost");
+        assert_eq!(hidden["entries"].as_array().unwrap().len(), 2);
+        for i in 0..2 {
+            let row = &hidden["entries"][i];
+            assert_eq!(row["name"], visible["entries"][i]["name"]);
+            assert_eq!(row["share_percent"], visible["entries"][i]["share_percent"]);
+            assert!(row.get("cost_usd").is_none());
+            assert!(row.get("cost_local").is_none());
+            assert!(row.get("pricing_source").is_none());
+        }
+    }
+}
+
+#[test]
+fn hidden_top_warns_and_skips_estimates_on_corrupt_pricing() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path();
+    let cache = home.join("cache");
+    write_file(&cache.join("ccstats/pricing.json"), "{");
+    write_file(
+        &home.join(".claude/projects/alpha/session.jsonl"),
+        r#"{"timestamp":"2026-02-06T10:00:00Z","message":{"id":"a","model":"claude-3-5-sonnet-20241022","stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":0}}}"#,
+    );
+    let report = |command| {
+        run_ccstats(
+            &[command, "-O", "--source", "claude", "--no-cost", "--json"],
+            &[("HOME", home), ("XDG_CACHE_HOME", &cache)],
+        )
+    };
+    let (ok, stdout, stderr) = report("top");
+    assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+    assert!(String::from_utf8_lossy(&stderr).contains("ranking without model price estimates"));
+    let top: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(top["share_basis"], "tokens");
+    assert_eq!(top["entries"][0]["total_tokens"], 1000);
+
+    let (ok, _, stderr) = report("daily");
+    assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+    assert!(!String::from_utf8_lossy(&stderr).contains("pricing cache"));
+}
+
+#[test]
 fn top_csv_includes_rank_and_share_columns() {
     let root = unique_temp_dir("top-csv");
     let claude_file = root.join(".claude/projects/myproject/session.jsonl");

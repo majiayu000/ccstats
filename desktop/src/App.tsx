@@ -245,6 +245,13 @@ function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }
   );
 }
 
+function projectLabel(name: string, path: string) {
+  // Keep missing metadata distinct from a real project named "Unknown project".
+  const label = name || path;
+  if (!label) return "Unknown project (no path recorded)";
+  return label.trim() ? label : JSON.stringify(label);
+}
+
 function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const selected = data.projects.find((project) => project.project_path === selectedPath) ?? null;
@@ -270,7 +277,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
               {data.projects.map((project) => (
                 <tr className={selectedPath === project.project_path ? "selected-row" : ""} key={project.project_path}>
                   <td className="project-cell">
-                    <button type="button" aria-pressed={selectedPath === project.project_path} onClick={() => setSelectedPath(project.project_path)}>{project.project_name}</button>
+                    <button type="button" aria-pressed={selectedPath === project.project_path} onClick={() => setSelectedPath(project.project_path)}>{projectLabel(project.project_name, project.project_path)}</button>
                     <small>{project.project_path}</small>
                   </td>
                   <td>{formatTokens(project.session_count)}</td>
@@ -287,7 +294,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
         {selected ? (
           <>
             <header className="pane-heading">
-              <div><h2>{selected.project_name}</h2><p className="mono-detail">{selected.project_path}</p></div>
+              <div><h2>{projectLabel(selected.project_name, selected.project_path)}</h2><p className="mono-detail">{selected.project_path}</p></div>
               <span>{selected.session_count} sessions</span>
             </header>
             <div className="session-list">
@@ -307,7 +314,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
   );
 }
 
-function HistoryView({ data, exporting, onExport }: { data: UsageHistory; exporting: boolean; onExport: (format: "csv" | "json") => void }) {
+function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHistory; exporting: boolean; exportError: string | null; onExport: (format: "csv" | "json") => void }) {
   const maxTokens = Math.max(...data.points.map((point) => point.tokens.total_tokens), 1);
 
   if (data.points.length === 0 && data.quality.parse_error_entries > 0) return <AnalysisQualityNotice quality={data.quality} />;
@@ -318,6 +325,7 @@ function HistoryView({ data, exporting, onExport }: { data: UsageHistory; export
         <div><h2 id="history-title">History</h2><p>Daily token totals with exact records below.</p></div>
         <div className="export-actions"><button type="button" disabled={exporting} onClick={() => onExport("csv")}>Export CSV</button><button type="button" disabled={exporting} onClick={() => onExport("json")}>Export JSON</button></div>
       </header>
+      {exportError ? <p className="inline-warning" role="alert">{exportError}</p> : null}
       <figure className="history-chart">
         <div className="chart-plot" aria-label="Token history chart" style={{ minWidth: `${data.points.length * 46}px` }}>
           {data.points.map((point) => (
@@ -358,7 +366,17 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
       <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
-        <tbody>{rows.map((row) => <tr key={row.name}><td>{row.rank}</td><td className="identity-cell">{row.name}</td><td>{formatTokens(row.tokens)}</td><td>{row.share.toFixed(1)}%</td><td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td></tr>)}</tbody>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.projectPath ?? row.name}>
+              <td>{row.rank}</td>
+              <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
+              <td>{formatTokens(row.tokens)}</td>
+              <td>{row.share.toFixed(1)}%</td>
+              <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td>
+            </tr>
+          ))}
+        </tbody>
       </table></div>
     </section>
   );
@@ -370,15 +388,40 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
     const row = source.summaries.find((candidate) => candidate.range === summary.range);
     return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, cost: hasExactCost(row) ? row.cost : null }] : [];
   }) ?? []);
-  const projectRows = rankConsumers(projects?.projects.map((project) => ({ name: project.project_name, tokens: project.metrics.tokens.total_tokens, cost: hasExactCost(project.metrics) ? project.metrics.cost : null })) ?? []);
+  const projectRows = rankConsumers(projects?.projects.map((project) => ({
+    name: project.project_name,
+    projectPath: project.project_path,
+    tokens: project.metrics.tokens.total_tokens,
+    cost: hasExactCost(project.metrics) ? project.metrics.cost : null,
+  })) ?? []);
   const anomaly = detectUsageAnomaly(history);
   return (
     <section className="top-workbench" aria-labelledby="top-title">
       <AnalysisQualityNotice quality={costSummaryQuality(summary)} combinedScan />
       <header className="work-pane pane-heading top-heading"><div><h2 id="top-title">Top consumers</h2><p>Ranked by cost when every row is priced; otherwise by tokens.</p></div></header>
-      <aside className={`work-pane anomaly-pane anomaly-${anomaly.status}`} role="status">
-        <div><strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}</strong><p>{anomaly.date ?? "A concrete source needs at least four complete usage days."}</p></div>
-        <dl><div><dt>Latest</dt><dd>{anomaly.tokens === null ? "—" : formatTokens(anomaly.tokens)}</dd></div><div><dt>7-day baseline</dt><dd>{anomaly.baseline_tokens === null ? "—" : formatTokens(Math.round(anomaly.baseline_tokens))}</dd></div><div><dt>Change</dt><dd data-testid="anomaly-change">{anomaly.change_pct === null ? "—" : `${anomaly.change_pct.toFixed(1)}%`}</dd></div></dl>
+      <aside className={`work-pane anomaly-pane anomaly-${anomaly.status}`} role="status" aria-label="Usage spike comparison">
+        {!history ? (
+          <div>
+            <strong>Spike check unavailable</strong>
+            <p>{overview.source_name === "all" ? "Choose one source to compare daily usage." : "Could not read usage history. Refresh the ledger to try again."}</p>
+          </div>
+        ) : (
+          <>
+            <div>
+              <strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}</strong>
+              {anomaly.date && <p>{anomaly.date}</p>}
+              <p>{anomaly.status === "insufficient" ? "This comparison needs four complete days with usage." : "Days without usage are excluded."}</p>
+            </div>
+            <dl>
+              <div><dt>Latest</dt><dd>{anomaly.tokens === null ? "—" : formatTokens(anomaly.tokens)}</dd></div>
+              <div>
+                <dt>{anomaly.baseline_tokens === null ? "Baseline" : `Average of ${anomaly.sample_days} prior daily totals`}</dt>
+                <dd>{anomaly.baseline_tokens === null ? "—" : formatTokens(Math.round(anomaly.baseline_tokens))}</dd>
+              </div>
+              <div><dt>Change</dt><dd data-testid="anomaly-change">{anomaly.change_pct === null ? "—" : `${anomaly.change_pct.toFixed(1)}%`}</dd></div>
+            </dl>
+          </>
+        )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
       <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={summary.currency} /></div>
@@ -390,6 +433,7 @@ function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }) {
   const detected = rows.filter((row) => row.status === "detected").length;
   const configured = rows.filter((row) => row.status === "configured").length;
   const missing = rows.filter((row) => row.status === "missing").length;
+  const errors = rows.filter((row) => row.status === "error").length;
 
   return (
     <section className="work-pane table-pane diagnostics-pane" aria-labelledby="diagnostics-title">
@@ -401,6 +445,7 @@ function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }) {
         <strong>{`${detected} detected`}</strong>
         <strong>{`${configured} configured`}</strong>
         <strong>{`${missing} missing`}</strong>
+        <strong>{`${errors} ${errors === 1 ? "error" : "errors"}`}</strong>
       </div>
       <div className="table-scroll">
         <table>
@@ -431,10 +476,12 @@ function formatTimestamp(value: string | null) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
-function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }: {
+function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onBudgetChange, onRetry }: {
   quota: CodexQuotaOverview | null;
   quotaError: string | null;
   monthly: CostSummary | null;
+  monthlyError: string | null;
+  onRetry: () => void;
   budget: string;
   onBudgetChange: (value: string) => void;
 }) {
@@ -484,6 +531,12 @@ function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }:
 
         <section className="work-pane limit-pane" aria-labelledby="budget-title">
           <header className="pane-heading"><div><h3 id="budget-title">Monthly budget</h3><p>Forecast from confirmed month-to-date cost.</p></div></header>
+          {!monthly ? (
+            <div className="inline-warning">
+              <p role="alert">{monthlyError === null ? "This month is missing from the usage response." : `Monthly usage unavailable: ${monthlyError}`}</p>
+              <button type="button" onClick={onRetry}>Try again</button>
+            </div>
+          ) : null}
           <label className="budget-input">Monthly budget<input aria-label="Monthly budget" type="number" min="0.01" step="1" value={budget} onChange={(event) => onBudgetChange(event.target.value)} /></label>
           {!validLimit ? <p className="inline-warning">Enter a positive monthly budget.</p> : null}
           {validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
@@ -493,7 +546,7 @@ function QuotaBudgetView({ quota, quotaError, monthly, budget, onBudgetChange }:
             <div><dt>Month-end forecast</dt><dd>{spentPrefix}{formatCost(projected, monthly?.currency ?? "USD")}</dd></div>
             <div><dt>Status</dt><dd>{budgetStatus}</dd></div>
           </dl>
-          <p className="limit-note">{daysElapsed} of {daysInMonth} days elapsed. Unknown costs remain unknown.</p>
+          <p className="limit-note">{daysElapsed && daysInMonth ? `${daysElapsed} of ${daysInMonth} days elapsed. ` : null}Unknown costs remain unknown.</p>
         </section>
       </div>
     </section>
@@ -513,11 +566,13 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState<SourceDiagnosticDescriptor[] | null>(null);
   const [quotaOverview, setQuotaOverview] = useState<CodexQuotaOverview | null>(null);
   const [quotaError, setQuotaError] = useState<string | null>(null);
+  const [monthlyError, setMonthlyError] = useState<string | null>(null);
   const [monthlyBudget, setMonthlyBudget] = useState("100");
   const [insightHistory, setInsightHistory] = useState<UsageHistory | null>(null);
   const [insightProjects, setInsightProjects] = useState<ProjectDrilldownSummary | null>(null);
   const [insightWarnings, setInsightWarnings] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -527,7 +582,11 @@ export default function App() {
   }, [diagnostics, sources]);
   const readOverview = useCallback(async (source: string) => {
     if (source !== "all") return bridge.usageOverview(source);
-    const findings = await bridge.sourceDiagnostics(); setDiagnostics(findings);
+    const request = requestId.current;
+    const findings = await bridge.sourceDiagnostics();
+    // Top can change periods before discovery finishes; don't refresh readiness or scan stale sources.
+    if (request !== requestId.current) return null;
+    setDiagnostics(findings);
     const names = readySourcesForAggregation(sources, findings);
     if (names.length === 0) throw new Error("No detected or configured sources are ready to aggregate.");
     return aggregateUsageOverviews(await bridge.usageOverviews(names));
@@ -536,6 +595,7 @@ export default function App() {
   const loadView = useCallback(async (nextView: AnalyticsView, source: string, range: UsageRange) => {
     const request = ++requestId.current;
     setView(nextView);
+    setExportError(null);
     if (nextView === "live" || nextView === "machines" || nextView === "activity") { setLoading(false); setError(null); return; }
     setLoading(true);
     setError(null);
@@ -558,7 +618,10 @@ export default function App() {
         setInsightProjects(nextProjects.status === "fulfilled" ? nextProjects.value : null);
         setInsightWarnings([nextHistory, nextProjects].flatMap((result) => result.status === "rejected" ? [errorMessage(result.reason)] : []));
       } else if (nextView === "projects") {
-        const next = source === "all" ? null : await bridge.projectDrilldown(source, range);
+        const descriptor = sources.find((item) => item.name === source);
+        const next = source === "all" || descriptor?.has_projects === false
+          ? null
+          : await bridge.projectDrilldown(source, range);
         if (request !== requestId.current) return;
         setHistory(null); setDrilldown(next);
       } else if (nextView === "history") {
@@ -575,8 +638,9 @@ export default function App() {
           bridge.codexQuotaOverview(),
         ]);
         if (request !== requestId.current) return;
-        if (nextOverview.status === "rejected") throw nextOverview.reason;
-        setOverview(nextOverview.value);
+        // The selected usage source and the provider's weekly quota are independent reads.
+        setOverview(nextOverview.status === "fulfilled" ? nextOverview.value : null);
+        setMonthlyError(nextOverview.status === "rejected" ? errorMessage(nextOverview.reason) : null);
         if (nextQuota.status === "fulfilled") {
           setQuotaOverview(nextQuota.value);
           setQuotaError(null);
@@ -633,11 +697,12 @@ export default function App() {
   }, [bridge]);
 
   useEffect(() => { void initialize(); }, [initialize]);
-  const live = useLiveUsage(bridge, sources, selectedSource, view === "live");
+  const live = useLiveUsage(bridge, sources, selectedSource, view === "live", setDiagnostics);
 
   const summary = overview?.summaries.find((item) => item.range === selectedRange) ?? null;
   const monthlySummary = overview?.summaries.find((item) => item.range === "this_month") ?? null;
   const sourceDescriptor = sources.find((source) => source.name === selectedSource) ?? null;
+  const projectsUnsupported = view === "projects" && selectedSource !== "all" && sourceDescriptor?.has_projects === false;
   const selectedRangeLabel = RANGE_OPTIONS.find((range) => range.value === selectedRange)?.label ?? "";
   const selectedSourceLabel = sources.find((source) => source.name === selectedSource)?.display_name ?? "Usage source";
   const missingRangeError = (view === "overview" || view === "trust" || view === "top") && overview && !summary
@@ -660,8 +725,9 @@ export default function App() {
   }
 
   async function exportHistory(format: "csv" | "json") {
+    const request = requestId.current;
     setExporting(true);
-    setError(null);
+    setExportError(null);
     try {
       const content = await bridge.exportHistory(selectedSource, selectedRange, format);
       const url = URL.createObjectURL(new Blob([content], { type: format === "csv" ? "text/csv" : "application/json" }));
@@ -671,7 +737,7 @@ export default function App() {
       link.click();
       URL.revokeObjectURL(url);
     } catch (nextError) {
-      setError(errorMessage(nextError));
+      if (request === requestId.current) setExportError(`${format.toUpperCase()} export failed: ${errorMessage(nextError)}`);
     } finally {
       setExporting(false);
     }
@@ -726,7 +792,7 @@ export default function App() {
             {view !== "diagnostics" && view !== "limits" && view !== "live" && view !== "machines" ? <div className="period-control" aria-label="Usage period">
               {RANGE_OPTIONS.map((range) => <button type="button" key={range.value} aria-label={range.label} aria-pressed={selectedRange === range.value} className={selectedRange === range.value ? "active" : ""} onClick={() => changeRange(range.value)}>{range.label}</button>)}
             </div> : null}
-            {view !== "machines" && view !== "activity" ? <button type="button" className="refresh-button" aria-label="Refresh ledger" onClick={() => view === "live" ? void live.refresh(false) : void loadView(view, selectedSource, selectedRange)} disabled={loading || live.refreshing || selectedSource.length === 0}><Icon name="refresh" /> Refresh</button> : null}
+            {view !== "machines" && view !== "activity" ? <button type="button" className="refresh-button" aria-label="Refresh ledger" onClick={() => view === "live" ? void live.refresh(false) : void loadView(view, selectedSource, selectedRange)} disabled={loading || live.refreshing || selectedSource.length === 0 || projectsUnsupported}><Icon name="refresh" /> Refresh</button> : null}
           </div>
         </header>
 
@@ -746,17 +812,26 @@ export default function App() {
           ) : view === "top" ? (
             summary && overview ? <TopInsightsView overview={overview} summary={summary} history={insightHistory} projects={insightProjects} warnings={insightWarnings} /> : null
           ) : view === "limits" ? (
-            <QuotaBudgetView quota={quotaOverview} quotaError={quotaError} monthly={monthlySummary} budget={monthlyBudget} onBudgetChange={setMonthlyBudget} />
+            <QuotaBudgetView quota={quotaOverview} quotaError={quotaError} monthly={monthlySummary} monthlyError={monthlyError} budget={monthlyBudget} onBudgetChange={setMonthlyBudget} onRetry={retry} />
           ) : view === "diagnostics" ? (
             diagnostics ? <DiagnosticsView rows={diagnostics} /> : null
           ) : view === "projects" ? (
             selectedSource === "all"
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect projects and sessions.</p></div></section>
-              : drilldown ? <ProjectView data={drilldown} /> : null
+              : projectsUnsupported
+                ? <section className="state-pane empty-state">
+                  <span aria-hidden="true">↳</span>
+                  <div>
+                    <h2>Projects unavailable for {selectedSourceLabel}</h2>
+                    <p>This source does not support project drilldown. Choose another usage source or inspect turns and tools.</p>
+                    <button type="button" onClick={() => void loadView("activity", selectedSource, selectedRange)}>View activity</button>
+                  </div>
+                </section>
+                : drilldown ? <ProjectView data={drilldown} /> : null
           ) : view === "history" ? (
             selectedSource === "all"
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect and export daily history.</p></div></section>
-              : history ? <HistoryView data={history} exporting={exporting} onExport={(format) => void exportHistory(format)} /> : null
+              : history ? <HistoryView data={history} exporting={exporting} exportError={exportError} onExport={(format) => void exportHistory(format)} /> : null
           ) : summary && overview ? (
             <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} /></div>
           ) : null}

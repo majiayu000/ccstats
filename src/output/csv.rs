@@ -59,25 +59,32 @@ pub(crate) fn output_period_csv_with_quality(
         &aggregated
     };
 
-    let mut rows: Vec<_> = stats_ref.iter().collect();
+    let mut rows: Vec<_> = stats_ref
+        .iter()
+        .map(|(key, stats)| PeriodCsvRow {
+            key,
+            stats,
+            budget: None,
+        })
+        .collect();
     match order {
-        SortOrder::Asc => rows.sort_by(|a, b| a.0.cmp(b.0)),
-        SortOrder::Desc => rows.sort_by(|a, b| b.0.cmp(a.0)),
+        SortOrder::Asc => rows.sort_by(|a, b| a.key.cmp(b.key)),
+        SortOrder::Desc => rows.sort_by(|a, b| b.key.cmp(a.key)),
     }
     let label = period.label();
     let mut out = String::new();
     let ctx = PeriodCsvContext {
         label,
         pricing_db,
-        show_cost,
         supports_cache_read,
         currency,
         include_cost_kind: period_csv_includes_cost_kind(&rows, breakdown, show_cost),
         pricing_source: pricing_source_for_model_maps(
-            rows.iter().map(|(_, stats)| &stats.models),
+            rows.iter().map(|row| &row.stats.models),
             pricing_db,
         ),
-        cost_mode,
+        cost_mode: show_cost.then_some(cost_mode),
+        include_budget: false,
     };
     if breakdown {
         write_period_csv_breakdown(&mut out, &rows, &ctx);
@@ -89,24 +96,31 @@ pub(crate) fn output_period_csv_with_quality(
     out
 }
 
+struct PeriodCsvRow<'a> {
+    key: &'a str,
+    stats: &'a DayStats,
+    budget: Option<&'a MonthlyBudgetReport>,
+}
+
 struct PeriodCsvContext<'a> {
     label: &'a str,
     pricing_db: &'a PricingDb,
-    show_cost: bool,
     supports_cache_read: bool,
     currency: Option<&'a CurrencyConverter>,
     include_cost_kind: bool,
     pricing_source: crate::pricing::PricingSource,
-    cost_mode: CostDisplayMode,
+    cost_mode: Option<CostDisplayMode>,
+    include_budget: bool,
 }
 
 fn period_csv_includes_cost_kind(
-    rows: &[(&String, &DayStats)],
+    rows: &[PeriodCsvRow<'_>],
     breakdown: bool,
     show_cost: bool,
 ) -> bool {
     show_cost
-        && rows.iter().any(|(_, stats)| {
+        && rows.iter().any(|row| {
+            let stats = row.stats;
             if breakdown {
                 stats
                     .models
@@ -118,20 +132,30 @@ fn period_csv_includes_cost_kind(
         })
 }
 
-fn write_period_cost_header(out: &mut String, ctx: &PeriodCsvContext<'_>) {
-    if ctx.show_cost {
+fn finish_period_header(out: &mut String, ctx: &PeriodCsvContext<'_>) {
+    if ctx.cost_mode.is_some() {
         let _ = write!(out, ",cost");
         if ctx.include_cost_kind {
             let _ = write!(out, ",cost_kind,estimated_cost");
         }
         pricing_meta::append_source_csv_header(out, ctx.pricing_source, ctx.pricing_db);
     }
+    if ctx.include_budget {
+        write_budget_header(out);
+    }
+    out.push('\n');
+}
+
+fn finish_period_row(out: &mut String, row: &PeriodCsvRow<'_>) {
+    if let Some(report) = row.budget {
+        write_budget_fields(out, report);
+    }
     out.push('\n');
 }
 
 fn write_period_csv_breakdown(
     out: &mut String,
-    rows: &[(&String, &DayStats)],
+    rows: &[PeriodCsvRow<'_>],
     ctx: &PeriodCsvContext<'_>,
 ) {
     let _ = write!(
@@ -139,16 +163,17 @@ fn write_period_csv_breakdown(
         "{},model,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_creation_1h_tokens,cache_read_tokens,cache_hit_rate,total_tokens",
         ctx.label
     );
-    write_period_cost_header(out, ctx);
+    finish_period_header(out, ctx);
 
-    for &(key, stats) in rows {
+    for row in rows {
+        let stats = row.stats;
         let mut models: Vec<_> = stats.models.iter().collect();
         models.sort_by_key(|(name, _)| name.as_str());
         for (model, model_stats) in &models {
             let _ = write!(
                 out,
                 "{},{},{},{},{},{},{},{},{},{}",
-                csv_escape(key),
+                csv_escape(row.key),
                 csv_escape(model),
                 model_stats.input_tokens,
                 model_stats.output_tokens,
@@ -159,9 +184,8 @@ fn write_period_csv_breakdown(
                 cache_hit_rate_csv_value(model_stats.cache_hit_rate(ctx.supports_cache_read)),
                 model_stats.total_tokens(),
             );
-            if ctx.show_cost {
-                let cost =
-                    calculate_display_cost(model_stats, model, ctx.pricing_db, ctx.cost_mode);
+            if let Some(cost_mode) = ctx.cost_mode {
+                let cost = calculate_display_cost(model_stats, model, ctx.pricing_db, cost_mode);
                 let _ = write!(out, ",{}", csv_cost(cost, ctx.currency));
                 if ctx.include_cost_kind {
                     let estimated_cost =
@@ -181,14 +205,14 @@ fn write_period_csv_breakdown(
                     pricing_meta::csv_has_cache_fields(ctx.pricing_source, ctx.pricing_db),
                 );
             }
-            out.push('\n');
+            finish_period_row(out, row);
         }
     }
 }
 
 fn write_period_csv_standard(
     out: &mut String,
-    rows: &[(&String, &DayStats)],
+    rows: &[PeriodCsvRow<'_>],
     ctx: &PeriodCsvContext<'_>,
 ) {
     let _ = write!(
@@ -196,13 +220,14 @@ fn write_period_csv_standard(
         "{},input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_creation_1h_tokens,cache_read_tokens,cache_hit_rate,total_tokens",
         ctx.label
     );
-    write_period_cost_header(out, ctx);
+    finish_period_header(out, ctx);
 
-    for &(key, stats) in rows {
+    for row in rows {
+        let stats = row.stats;
         let _ = write!(
             out,
             "{},{},{},{},{},{},{},{},{}",
-            csv_escape(key),
+            csv_escape(row.key),
             stats.stats.input_tokens,
             stats.stats.output_tokens,
             stats.stats.reasoning_tokens,
@@ -212,8 +237,8 @@ fn write_period_csv_standard(
             cache_hit_rate_csv_value(stats.stats.cache_hit_rate(ctx.supports_cache_read)),
             stats.stats.total_tokens(),
         );
-        if ctx.show_cost {
-            let cost = sum_display_model_costs(&stats.models, ctx.pricing_db, ctx.cost_mode);
+        if let Some(cost_mode) = ctx.cost_mode {
+            let cost = sum_display_model_costs(&stats.models, ctx.pricing_db, cost_mode);
             let _ = write!(out, ",{}", csv_cost(cost, ctx.currency));
             if ctx.include_cost_kind {
                 let estimated_cost = sum_estimated_proxy_model_costs(&stats.models, ctx.pricing_db);
@@ -231,7 +256,7 @@ fn write_period_csv_standard(
                 pricing_meta::csv_has_cache_fields(ctx.pricing_source, ctx.pricing_db),
             );
         }
-        out.push('\n');
+        finish_period_row(out, row);
     }
 }
 
@@ -301,7 +326,6 @@ fn budget_csv_pricing_source(
         .unwrap_or_else(|| pricing_db.source())
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn output_monthly_budget_csv(
     day_stats: &HashMap<String, DayStats>,
     pricing_db: &PricingDb,
@@ -317,106 +341,37 @@ pub(crate) fn output_monthly_budget_csv(
         options.currency,
         options.cost_mode,
     );
+    let rows: Vec<_> = reports
+        .iter()
+        .filter_map(|report| {
+            let stats = monthly.get(&report.month)?;
+            Some(PeriodCsvRow {
+                key: &report.month,
+                stats,
+                budget: Some(report),
+            })
+        })
+        .collect();
+    let ctx = PeriodCsvContext {
+        label: Period::Month.label(),
+        pricing_db,
+        supports_cache_read: options.supports_cache_read,
+        currency: options.currency,
+        include_cost_kind: period_csv_includes_cost_kind(
+            &rows,
+            options.breakdown,
+            options.show_cost,
+        ),
+        pricing_source: budget_csv_pricing_source(&reports, pricing_db),
+        cost_mode: options.show_cost.then_some(options.cost_mode),
+        include_budget: true,
+    };
     let mut out = String::new();
-    let pricing_source = budget_csv_pricing_source(&reports, pricing_db);
-    let include_pricing_cache_fields =
-        pricing_meta::csv_has_cache_fields(pricing_source, pricing_db);
-
     if options.breakdown {
-        let _ = write!(
-            out,
-            "month,model,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_creation_1h_tokens,cache_read_tokens,cache_hit_rate,total_tokens"
-        );
-        if options.show_cost {
-            let _ = write!(out, ",cost");
-            pricing_meta::append_source_csv_header(&mut out, pricing_source, pricing_db);
-        }
-        write_budget_header(&mut out);
-        out.push('\n');
-
-        for report in &reports {
-            let Some(stats) = monthly.get(&report.month) else {
-                continue;
-            };
-            let mut models: Vec<_> = stats.models.iter().collect();
-            models.sort_by_key(|(name, _)| name.as_str());
-            for (model, model_stats) in &models {
-                let _ = write!(
-                    out,
-                    "{},{},{},{},{},{},{},{},{},{}",
-                    csv_escape(&report.month),
-                    csv_escape(model),
-                    model_stats.input_tokens,
-                    model_stats.output_tokens,
-                    model_stats.reasoning_tokens,
-                    model_stats.cache_creation,
-                    model_stats.cache_creation_1h,
-                    model_stats.cache_read,
-                    cache_hit_rate_csv_value(
-                        model_stats.cache_hit_rate(options.supports_cache_read)
-                    ),
-                    model_stats.total_tokens(),
-                );
-                if options.show_cost {
-                    let cost =
-                        calculate_display_cost(model_stats, model, pricing_db, options.cost_mode);
-                    let _ = write!(out, ",{}", csv_cost(cost, options.currency));
-                    pricing_meta::append_model_csv_fields(
-                        &mut out,
-                        model,
-                        model_stats,
-                        pricing_db,
-                        include_pricing_cache_fields,
-                    );
-                }
-                write_budget_fields(&mut out, report);
-                out.push('\n');
-            }
-        }
+        write_period_csv_breakdown(&mut out, &rows, &ctx);
     } else {
-        let _ = write!(
-            out,
-            "month,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_creation_1h_tokens,cache_read_tokens,cache_hit_rate,total_tokens"
-        );
-        if options.show_cost {
-            let _ = write!(out, ",cost");
-            pricing_meta::append_source_csv_header(&mut out, pricing_source, pricing_db);
-        }
-        write_budget_header(&mut out);
-        out.push('\n');
-
-        for report in &reports {
-            let Some(stats) = monthly.get(&report.month) else {
-                continue;
-            };
-            let _ = write!(
-                out,
-                "{},{},{},{},{},{},{},{},{}",
-                csv_escape(&report.month),
-                stats.stats.input_tokens,
-                stats.stats.output_tokens,
-                stats.stats.reasoning_tokens,
-                stats.stats.cache_creation,
-                stats.stats.cache_creation_1h,
-                stats.stats.cache_read,
-                cache_hit_rate_csv_value(stats.stats.cache_hit_rate(options.supports_cache_read)),
-                stats.stats.total_tokens(),
-            );
-            if options.show_cost {
-                let cost = sum_display_model_costs(&stats.models, pricing_db, options.cost_mode);
-                let _ = write!(out, ",{}", csv_cost(cost, options.currency));
-                pricing_meta::append_csv_fields(
-                    &mut out,
-                    &stats.models,
-                    pricing_db,
-                    include_pricing_cache_fields,
-                );
-            }
-            write_budget_fields(&mut out, report);
-            out.push('\n');
-        }
+        write_period_csv_standard(&mut out, &rows, &ctx);
     }
-
     out
 }
 
