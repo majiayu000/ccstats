@@ -212,6 +212,36 @@ test("shows source diagnostics and actionable setup guidance", { tag: "@desktop-
   await expect(page.getByText("Run Codex once")).toBeVisible();
 });
 
+test("counts failed source diagnostics separately and updates the totals on refresh", async ({ page }) => {
+  await injectBridge(page, { noReadySources: true });
+  await page.goto("/");
+  const totals = page.getByLabel("Diagnostic totals").locator("strong");
+  await expect(totals).toHaveText(["0 detected", "0 configured", "2 missing", "0 errors"]);
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    let failures = 2;
+    bridge.sourceDiagnostics = async () => {
+      const count = failures--;
+      return (await discover()).map((row, index) => index < count
+        ? { ...row, status: "error" as const, detail: "Discovery failed" }
+        : row);
+    };
+  });
+
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "0 missing", "2 errors"]);
+  await expect(page.getByText("Discovery failed")).toHaveCount(2);
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "1 missing", "1 error"]);
+  await expect(page.getByText("Run Codex once")).toBeVisible();
+  await refresh.click();
+  await expect(totals).toHaveText(["0 detected", "0 configured", "2 missing", "0 errors"]);
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
+});
+
 test("shows Codex quota and calculates a monthly budget", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
