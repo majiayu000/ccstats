@@ -122,7 +122,12 @@ export function ActivityView({ bridge, source, range }: {
                     <td>{formatTokens(turn.tokens.output_tokens)}</td>
                     <td>{formatTokens(turn.tokens.cache_read_tokens + turn.tokens.cache_creation_tokens)}</td>
                     <td>{formatTokens(turn.tokens.reasoning_tokens)}</td>
-                    <td className="known-cost">{formatTokens(turn.tokens.total_tokens)}</td>
+                    <td className="known-cost">
+                      {formatTokens(turn.tokens.total_tokens)}
+                      {turn.tokens.reported_total_adjustment ? (
+                        <small>Provider adjustment: {turn.tokens.reported_total_adjustment > 0 ? "+" : ""}{formatTokens(turn.tokens.reported_total_adjustment)}</small>
+                      ) : null}
+                    </td>
                   </tr>
                 ))}
               </tbody>
