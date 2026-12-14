@@ -206,13 +206,15 @@ function EmptyState({ source, range, parseErrors }: { source: string; range: str
   );
 }
 
-function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }: {
+function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate, onChooseSource }: {
   overview: UsageOverview;
   summary: CostSummary;
   sourceDescriptor: SourceDescriptor | null;
   range: UsageRange;
   onNavigate: (view: AnalyticsView) => void;
+  onChooseSource: () => void;
 }) {
+  const allSources = overview.source_name === "all";
   const models = [...summary.models].sort((a, b) => b.tokens.total_tokens - a.tokens.total_tokens);
   const modelTokens = models.reduce((sum, model) => sum + model.tokens.total_tokens, 0);
   const leadingShare = modelTokens > 0 && models[0] ? models[0].tokens.total_tokens / modelTokens * 100 : 0;
@@ -240,7 +242,24 @@ function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }
       <div className="quality-row"><QualityStatus summary={summary} /><button className="text-action" onClick={() => onNavigate("trust")}>Inspect pricing <Icon name="arrow" /></button></div>
       <SourceTable overview={overview} range={range} />
       <ModelTable summary={summary} />
-      <aside className="explore-banner"><div className="banner-icon"><Icon name="projects" /></div><div><strong>Follow the numbers back to the work.</strong><p>{sourceDescriptor?.has_projects ? "Explore the projects and sessions behind this usage." : "Inspect the recorded model turns behind this usage."}</p></div><button onClick={() => onNavigate(sourceDescriptor?.has_projects ? "projects" : "activity")}>{sourceDescriptor?.has_projects ? "Open explorer" : "View activity"}<Icon name="arrow" /></button></aside>
+      <aside className="explore-banner">
+        <div className="banner-icon"><Icon name="projects" /></div>
+        <div>
+          <strong>Follow the numbers back to the work.</strong>
+          <p>{allSources
+            ? "Choose one usage source to inspect its turns or available projects."
+            : sourceDescriptor?.has_projects
+              ? "Explore the projects and sessions behind this usage."
+              : "Inspect the recorded model turns behind this usage."}</p>
+        </div>
+        {allSources ? (
+          <button type="button" onClick={onChooseSource}>Choose source<Icon name="arrow" /></button>
+        ) : (
+          <button type="button" onClick={() => onNavigate(sourceDescriptor?.has_projects ? "projects" : "activity")}>
+            {sourceDescriptor?.has_projects ? "Open explorer" : "View activity"}<Icon name="arrow" />
+          </button>
+        )}
+      </aside>
     </>
   );
 }
@@ -555,6 +574,7 @@ function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onB
 
 export default function App() {
   const bridge = useMemo(() => desktopBridge(), []);
+  const sourceSelect = useRef<HTMLSelectElement>(null);
   const requestId = useRef(0);
   const [sources, setSources] = useState<SourceDescriptor[]>([]);
   const [selectedSource, setSelectedSource] = useState("");
@@ -774,7 +794,7 @@ export default function App() {
         <div className="sidebar-source">
           <label htmlFor="source-select">Usage source</label>
           <div>
-            <select id="source-select" value={selectedSource} onChange={(event) => changeSource(event.target.value)} disabled={loading || sources.length === 0}>
+            <select id="source-select" ref={sourceSelect} value={selectedSource} onChange={(event) => changeSource(event.target.value)} disabled={loading || sources.length === 0}>
               {sources.map((source) => <option key={source.name} value={source.name}>{source.display_name}</option>)}
             </select>
             <span aria-hidden="true">⌄</span>
@@ -833,7 +853,7 @@ export default function App() {
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect and export daily history.</p></div></section>
               : history ? <HistoryView data={history} exporting={exporting} exportError={exportError} onExport={(format) => void exportHistory(format)} /> : null
           ) : summary && overview ? (
-            <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} /></div>
+            <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} onChooseSource={() => sourceSelect.current?.focus()} /></div>
           ) : null}
         </main>
         <footer className="workspace-footer"><span><span className="footer-mark">cc.</span> A clearer picture of your AI usage.</span><span>{selectedSourceLabel} · {selectedRangeLabel}</span></footer>
