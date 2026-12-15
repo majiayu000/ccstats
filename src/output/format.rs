@@ -123,14 +123,21 @@ pub(super) fn format_cache_hit_rate(rate: Option<f64>) -> String {
     rate.map_or_else(|| "N/A".to_string(), |value| format!("{value:.1}%"))
 }
 
+// Keep JSON and CSV on the same two-decimal rounding rule at exact ties.
+fn rounded_cache_hit_rate(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
 pub(super) fn cache_hit_rate_json_value(rate: Option<f64>) -> serde_json::Value {
     rate.map_or(serde_json::Value::Null, |value| {
-        serde_json::json!((value * 100.0).round() / 100.0)
+        serde_json::json!(rounded_cache_hit_rate(value))
     })
 }
 
 pub(super) fn cache_hit_rate_csv_value(rate: Option<f64>) -> String {
-    rate.map_or_else(String::new, |value| format!("{value:.2}"))
+    rate.map_or_else(String::new, |value| {
+        format!("{:.2}", rounded_cache_hit_rate(value))
+    })
 }
 
 pub(super) fn cost_json_value(
