@@ -212,7 +212,10 @@ def main() -> int:
         parser.error("--codex-events must be at least 1")
 
     workspace = Path(__file__).resolve().parents[1]
-    binary = workspace / "target" / "release" / "ccstats"
+    # Cargo interprets a relative target directory from its working directory.
+    target = Path(os.environ.get("CARGO_TARGET_DIR") or "target")
+    executable = "ccstats.exe" if os.name == "nt" else "ccstats"
+    binary = workspace / target / "release" / executable
     if not binary.exists():
         subprocess.run(
             ["cargo", "build", "--release"],
