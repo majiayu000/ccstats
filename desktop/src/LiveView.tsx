@@ -109,9 +109,28 @@ export type LiveUsage = ReturnType<typeof useLiveUsage>;
 
 export function LiveView({ live }: { live: LiveUsage }) {
   if (!live.summary) {
-    return live.error
-      ? <section className="state-pane error-state" role="alert"><span aria-hidden="true">!</span><div><h2>Live monitoring could not start.</h2><p>{live.error}</p><button type="button" onClick={() => void live.refresh(true)}>Try again</button></div></section>
-      : <section className="loading-state" aria-live="polite"><div><i /><i /><i /></div><strong>Establishing live baseline…</strong><span>Scanning today’s local ledger</span></section>;
+    const monitoringControl = (
+      <button type="button" onClick={live.toggleMonitoring}>
+        {live.monitoring ? "Pause monitoring" : "Resume monitoring"}
+      </button>
+    );
+    return live.error ? (
+      <section className="state-pane error-state" role="alert">
+        <span aria-hidden="true">!</span>
+        <div>
+          <h2>Live baseline unavailable.</h2>
+          <p>{live.error}</p>
+          <p>{live.monitoring ? "Automatic retries every 15 seconds." : "Automatic retries paused."}</p>
+          <button type="button" disabled={live.refreshing} onClick={() => void live.refresh()}>Try again</button>{" "}
+          {monitoringControl}
+        </div>
+      </section>
+    ) : (
+      <section className="loading-state" aria-live="polite">
+        <div><i /><i /><i /></div><strong>Establishing live baseline…</strong><span>Scanning today’s local ledger</span>
+        {monitoringControl}
+      </section>
+    );
   }
 
   const tokenDelta = live.summary.tokens.total_tokens - (live.baseline?.tokens.total_tokens ?? live.summary.tokens.total_tokens);

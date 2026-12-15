@@ -405,6 +405,59 @@ test("distinguishes unreadable, sparse and unrequested spike history", async ({ 
   await expect(comparison).not.toContainText("Could not read");
 });
 
+for (const source of ["claude", "all"] as const) {
+  test(`controls automatic retries before the first Live snapshot for ${source}`, async ({ page }) => {
+    await page.clock.install();
+    await injectBridge(page);
+    await page.goto("/");
+    await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
+    if (source === "all") {
+      await page.getByLabel("Usage source").selectOption("all");
+      await expect(page.getByRole("button", { name: "Live", exact: true })).toBeEnabled();
+    }
+    await page.evaluate(() => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const original = bridge.usageOverview;
+      window.__CCSTATS_TEST_CALLS__!.length = 0;
+      let reads = 0;
+      bridge.usageOverview = async (name) => {
+        const row = await original(name);
+        if (++reads === 1) throw new Error("Initial scan failed");
+        if (reads === 2) await new Promise<void>((resolve) => {
+          window.addEventListener("finish-first-live-retry", () => resolve(), { once: true });
+        });
+        return row;
+      };
+    });
+    const reads = () => page.evaluate(() => window.__CCSTATS_TEST_CALLS__!.length);
+    const pause = page.getByRole("button", { name: "Pause monitoring" });
+    const resume = page.getByRole("button", { name: "Resume monitoring" });
+    const retry = page.getByRole("button", { name: "Try again" });
+
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Initial scan failed");
+    await expect(page.getByRole("alert")).toContainText("Automatic retries every 15 seconds");
+    await pause.click();
+    await page.clock.fastForward(30_000);
+    expect(await reads()).toBe(1);
+    await resume.click();
+    await page.clock.fastForward(15_000);
+    await expect.poll(reads).toBe(2);
+    await expect(retry).toBeDisabled();
+    await pause.click();
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-first-live-retry")));
+    await expect(retry).toBeEnabled();
+    await expect(page.getByRole("alert")).toContainText("Automatic retries paused");
+    await expect(page.getByTestId("live-total-tokens")).toHaveCount(0);
+    await retry.click();
+    await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+    await expect(page.getByTestId("live-token-delta")).toHaveText("+0");
+    await expect(resume).toBeVisible();
+    await page.clock.fastForward(30_000);
+    expect(await reads()).toBe(3);
+  });
+}
+
 test("monitors live growth, preserves trusted data on failure, and pauses polling", { tag: "@desktop-handover" }, async ({ page }) => {
   await page.clock.install();
   await injectBridge(page, { liveGrowth: true, liveFailAfterGrowth: true });
