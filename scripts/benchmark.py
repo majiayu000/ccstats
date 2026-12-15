@@ -236,11 +236,23 @@ def main() -> int:
             events_per_file=args.codex_events,
         )
 
+        # Discovery honors explicit provider roots and XDG overrides before
+        # falling back to HOME. Keep all four runs on the same fresh fixture.
+        fixture_env = {
+            "HOME": str(claude_home),
+            "CLAUDE_CONFIG_DIR": str(claude_home / ".claude"),
+            "CODEX_HOME": str(codex_home),
+            "XDG_CONFIG_HOME": str(bench_root / "config"),
+            "XDG_CACHE_HOME": str(bench_root / "cache"),
+            "XDG_DATA_HOME": str(bench_root / "data"),
+        }
         commands = [
             BenchCommand(
                 name="claude_daily",
                 args=[
                     "daily",
+                    "--source",
+                    "claude",
                     "-j",
                     "-O",
                     "--no-cost",
@@ -251,12 +263,14 @@ def main() -> int:
                     "--until",
                     "2026-12-31",
                 ],
-                env={"HOME": str(claude_home)},
+                env=fixture_env,
             ),
             BenchCommand(
                 name="claude_session",
                 args=[
                     "session",
+                    "--source",
+                    "claude",
                     "-j",
                     "-O",
                     "--no-cost",
@@ -267,7 +281,7 @@ def main() -> int:
                     "--until",
                     "2026-12-31",
                 ],
-                env={"HOME": str(claude_home)},
+                env=fixture_env,
             ),
             BenchCommand(
                 name="codex_daily",
@@ -284,7 +298,7 @@ def main() -> int:
                     "--until",
                     "2026-12-31",
                 ],
-                env={"CODEX_HOME": str(codex_home)},
+                env=fixture_env,
             ),
             BenchCommand(
                 name="codex_session",
@@ -301,7 +315,7 @@ def main() -> int:
                     "--until",
                     "2026-12-31",
                 ],
-                env={"CODEX_HOME": str(codex_home)},
+                env=fixture_env,
             ),
         ]
 
