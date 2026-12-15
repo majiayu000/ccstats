@@ -537,7 +537,7 @@ function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onB
               <button type="button" onClick={onRetry}>Try again</button>
             </div>
           ) : null}
-          <label className="budget-input">Monthly budget<input aria-label="Monthly budget" type="number" min="0.01" step="1" value={budget} onChange={(event) => onBudgetChange(event.target.value)} /></label>
+          <label className="budget-input">Monthly budget<input aria-label="Monthly budget" type="number" min="0.01" step="0.01" value={budget} onChange={(event) => onBudgetChange(event.target.value)} /></label>
           {!validLimit ? <p className="inline-warning">Enter a positive monthly budget.</p> : null}
           {validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
           <dl className="limit-metrics">

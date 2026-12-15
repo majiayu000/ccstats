@@ -242,6 +242,31 @@ test("counts failed source diagnostics separately and updates the totals on refr
   expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
 });
 
+test("monthly budget accepts whole amounts and steps by one cent", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const isValid = () => budget.evaluate((input) => input instanceof HTMLInputElement && input.validity.valid);
+  await expect(budget).toHaveValue("100");
+  expect(await isValid()).toBe(true);
+  await budget.fill("100.25");
+  expect(await isValid()).toBe(true);
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$81.35");
+  await budget.press("ArrowUp");
+  await expect(budget).toHaveValue("100.26");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$81.36");
+  await budget.press("ArrowDown");
+  await expect(budget).toHaveValue("100.25");
+  await budget.fill("1000");
+  expect(await isValid()).toBe(true);
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
+  await budget.fill("0");
+  expect(await isValid()).toBe(false);
+  await expect(page.getByText("Enter a positive monthly budget.")).toBeVisible();
+});
+
 test("shows Codex quota and calculates a monthly budget", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
