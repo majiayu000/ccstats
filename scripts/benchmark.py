@@ -190,11 +190,26 @@ def main() -> int:
     parser.add_argument("--iters", type=int, default=5)
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--claude-files", type=int, default=48)
-    parser.add_argument("--claude-lines", type=int, default=1200)
+    parser.add_argument(
+        "--claude-lines", type=int, default=1200,
+        help="positive even number of lines per file (partial/complete pairs)",
+    )
     parser.add_argument("--codex-files", type=int, default=48)
     parser.add_argument("--codex-events", type=int, default=600)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.iters < 1:
+        parser.error("--iters must be at least 1")
+    if args.warmup < 0:
+        parser.error("--warmup cannot be negative")
+    if args.claude_files < 1:
+        parser.error("--claude-files must be at least 1")
+    if args.claude_lines < 2 or args.claude_lines % 2:
+        parser.error("--claude-lines must be a positive even number")
+    if args.codex_files < 1:
+        parser.error("--codex-files must be at least 1")
+    if args.codex_events < 1:
+        parser.error("--codex-events must be at least 1")
 
     workspace = Path(__file__).resolve().parents[1]
     binary = workspace / "target" / "release" / "ccstats"
