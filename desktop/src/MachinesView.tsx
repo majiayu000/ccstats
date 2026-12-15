@@ -49,12 +49,22 @@ export function MachinesView({ bridge, sources }: { bridge: DesktopBridge; sourc
     setError(null);
     try {
       const content = await bridge.exportMachineBundle();
-      const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+      let bundle = new Blob([content], { type: "application/json" });
+      if (bundle.size > MAX_BUNDLE_BYTES) {
+        // Raw CR/LF cannot occur in JSON strings. Strip serde's indentation
+        // without parsing 64-bit integers through JavaScript's Number.
+        const denser = new Blob([content.replace(/[\r\n]+[ \t]*/g, "")], { type: bundle.type });
+        if (denser.size <= MAX_BUNDLE_BYTES) bundle = denser;
+      }
+      const url = URL.createObjectURL(bundle);
       const link = document.createElement("a");
       link.href = url;
       link.download = "ccstats-machine-snapshots.json";
       link.click();
       URL.revokeObjectURL(url);
+      if (bundle.size > MAX_BUNDLE_BYTES) {
+        setError("This snapshot backup exceeds the 10 MiB import limit. ccstats cannot import it as a single file.");
+      }
     } catch (nextError) {
       setError(errorMessage(nextError));
     } finally {
