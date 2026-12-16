@@ -132,6 +132,13 @@ function TokenMap({ tokens }: { tokens: TokenBreakdown }) {
   );
 }
 
+function modelShareLabel(share: number, digits: 0 | 1) {
+  const rounded = share.toFixed(digits);
+  if (share > 0 && Number(rounded) === 0) return digits === 0 ? "<1" : "<0.1";
+  if (share < 100 && Number(rounded) === 100) return digits === 0 ? ">99" : ">99.9";
+  return rounded;
+}
+
 function ModelTable({ summary }: { summary: CostSummary }) {
   return (
     <section className="work-pane table-pane" aria-labelledby="models-title">
@@ -233,7 +240,24 @@ function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }
       <section className="overview-workbench">
         <article className="work-pane token-map-pane"><header className="pane-heading"><div><span className="eyebrow">THE BREAKDOWN</span><h2>Where your tokens go</h2></div><span className="subtle-tag">Tokens</span></header><TokenMap tokens={summary.tokens} /></article>
         <article className="work-pane model-distribution"><header className="pane-heading"><div><span className="eyebrow">MODEL MIX</span><h2>Your most-used models</h2></div><Icon name="top" /></header>
-          {models.length > 0 ? <><p className="model-insight"><strong>{leadingShare.toFixed(0)}<span>%</span></strong><span>of model-attributed tokens<br />from <b>{models[0].model}</b></span></p><ol className="model-bars">{models.slice(0, 4).map((model, index) => <li key={model.model}><div><span><i className={`model-dot model-color-${index}`} />{model.model}</span><strong>{modelTokens > 0 ? (model.tokens.total_tokens / modelTokens * 100).toFixed(1) : "0.0"}%</strong></div><div className="model-track"><i className={`model-color-${index}`} style={{ width: `${modelTokens > 0 ? model.tokens.total_tokens / modelTokens * 100 : 0}%` }} /></div></li>)}</ol></> : <p className="evidence-note">No model attribution was recorded for this period.</p>}
+          {models.length > 0 ? (
+            <>
+              {modelTokens > 0 ? (
+                <p className="model-insight"><strong>{modelShareLabel(leadingShare, 0)}<span>%</span></strong><span>of model-attributed tokens<br />from <b>{models[0].model}</b></span></p>
+              ) : <p className="evidence-note">No model-attributed tokens in this period.</p>}
+              <ol className="model-bars">
+                {models.slice(0, 4).map((model, index) => (
+                  <li key={model.model}>
+                    <div>
+                      <span><i className={`model-dot model-color-${index}`} />{model.model}</span>
+                      <strong>{modelTokens > 0 ? `${modelShareLabel(model.tokens.total_tokens / modelTokens * 100, 1)}%` : "—"}</strong>
+                    </div>
+                    <div className="model-track"><i className={`model-color-${index}`} style={{ width: `${modelTokens > 0 ? model.tokens.total_tokens / modelTokens * 100 : 0}%` }} /></div>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : <p className="evidence-note">No model attribution was recorded for this period.</p>}
           <button className="text-action" onClick={() => onNavigate("top")}>Explore consumers <Icon name="arrow" /></button>
         </article>
       </section>
