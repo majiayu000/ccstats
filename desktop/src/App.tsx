@@ -804,7 +804,7 @@ export default function App() {
           ) : view === "live" ? (
             <LiveView live={live} />
           ) : view === "machines" ? (
-            <MachinesView bridge={bridge} sources={sources} />
+            <MachinesView bridge={bridge} sources={sources} onDiagnostics={setDiagnostics} />
           ) : view === "activity" ? (
             <ActivityView bridge={bridge} source={selectedSource} range={selectedRange} />
           ) : view === "trust" ? (
