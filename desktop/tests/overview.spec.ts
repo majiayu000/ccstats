@@ -1096,6 +1096,28 @@ test("shows real history dates and exports CSV and JSON", async ({ page }) => {
   ]);
 });
 
+test("opts into detailed history CSV without changing the standard export", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+
+  const standard = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV", exact: true }).click();
+  expect((await standard).suggestedFilename()).toBe("ccstats-claude-today.csv");
+
+  const detailed = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export detailed CSV", exact: true }).click();
+  const download = await detailed;
+  expect(download.suggestedFilename()).toBe("ccstats-claude-today-details.csv");
+  expect(await readFile(await download.path(), "utf8")).toContain(
+    "cache_creation_1h_tokens,reported_total_adjustment",
+  );
+  await expect.poll(() => page.evaluate(() => window.__CCSTATS_TEST_EXPORT_CALLS__)).toEqual([
+    "claude:today:csv",
+    "claude:today:csv-details",
+  ]);
+});
+
 test("keeps history visible and retries a failed export without reloading", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");

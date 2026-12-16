@@ -9,6 +9,7 @@ import {
   rankConsumers,
   type CodexQuotaOverview,
   type CostSummary,
+  type HistoryExportFormat,
   type ProjectDrilldownSummary,
   type RankedConsumer,
   type SourceDescriptor,
@@ -314,7 +315,7 @@ function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
   );
 }
 
-function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHistory; exporting: boolean; exportError: string | null; onExport: (format: "csv" | "json") => void }) {
+function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHistory; exporting: boolean; exportError: string | null; onExport: (format: HistoryExportFormat) => void }) {
   const maxTokens = Math.max(...data.points.map((point) => point.tokens.total_tokens), 1);
 
   if (data.points.length === 0 && data.quality.parse_error_entries > 0) return <AnalysisQualityNotice quality={data.quality} />;
@@ -323,7 +324,7 @@ function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHi
     <><AnalysisQualityNotice quality={data.quality} /><section className="work-pane history-workbench" aria-labelledby="history-title">
       <header className="pane-heading history-heading">
         <div><h2 id="history-title">History</h2><p>Daily token totals with exact records below.</p></div>
-        <div className="export-actions"><button type="button" disabled={exporting} onClick={() => onExport("csv")}>Export CSV</button><button type="button" disabled={exporting} onClick={() => onExport("json")}>Export JSON</button></div>
+        <div className="export-actions"><button type="button" disabled={exporting} onClick={() => onExport("csv")}>Export CSV</button><button type="button" disabled={exporting} onClick={() => onExport("json")}>Export JSON</button><button type="button" disabled={exporting} onClick={() => onExport("csv-details")}>Export detailed CSV</button></div>
       </header>
       {exportError ? <p className="inline-warning" role="alert">{exportError}</p> : null}
       <figure className="history-chart">
@@ -724,20 +725,23 @@ export default function App() {
     else void loadView(view, selectedSource, selectedRange);
   }
 
-  async function exportHistory(format: "csv" | "json") {
+  async function exportHistory(format: HistoryExportFormat) {
     const request = requestId.current;
     setExporting(true);
     setExportError(null);
     try {
       const content = await bridge.exportHistory(selectedSource, selectedRange, format);
-      const url = URL.createObjectURL(new Blob([content], { type: format === "csv" ? "text/csv" : "application/json" }));
+      const mime = format === "json" ? "application/json" : "text/csv";
+      const extension = format === "csv-details" ? "-details.csv" : `.${format}`;
+      const url = URL.createObjectURL(new Blob([content], { type: mime }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `ccstats-${selectedSource}-${selectedRange}.${format}`;
+      link.download = `ccstats-${selectedSource}-${selectedRange}${extension}`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (nextError) {
-      if (request === requestId.current) setExportError(`${format.toUpperCase()} export failed: ${errorMessage(nextError)}`);
+      const label = format === "csv-details" ? "Detailed CSV" : format.toUpperCase();
+      if (request === requestId.current) setExportError(`${label} export failed: ${errorMessage(nextError)}`);
     } finally {
       setExporting(false);
     }

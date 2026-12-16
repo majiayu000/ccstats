@@ -185,6 +185,7 @@ async fn export_history(source: String, range: String, format: String) -> Result
         let history = usage_history_with_cli_config(options).map_err(|error| error.to_string())?;
         match format.as_str() {
             "csv" => history.to_csv().map_err(|error| error.to_string()),
+            "csv-details" => history.to_detailed_csv().map_err(|error| error.to_string()),
             "json" => history.to_json().map_err(|error| error.to_string()),
             _ => Err(format!("unsupported history export format '{format}'")),
         }
