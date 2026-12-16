@@ -348,6 +348,46 @@ test("does not present a lower-bound monthly cost as exact budget spend", { tag:
   await expect(page.getByRole("definition").filter({ hasText: "Lower bound" })).toBeVisible();
 });
 
+test("Top qualifies project scan errors separately from overview and recovers on refresh", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    let scans = 0;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      scans += 1;
+      if (scans === 1) data.quality.parse_error_entries = 1;
+      if (scans === 2) {
+        data.projects = [];
+        data.quality = { valid_entries: 0, dedup_skipped_entries: 0, parse_error_entries: 1234 };
+      }
+      return data;
+    };
+  });
+
+  await page.getByRole("button", { name: "Top" }).click();
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  const project = page.getByRole("cell", { name: "ccstats" });
+  const pane = page.locator(".consumer-pane").filter({ has: page.getByRole("heading", { name: "Projects", exact: true }) });
+  await expect(page.getByRole("status").filter({ hasText: "Project scan:" })).toHaveText("Project scan: 1 malformed record. Project ranking may be incomplete.");
+  await expect(project).toBeVisible();
+  await expect(pane).toContainText("Share uses cost across available project data.");
+  await expect(pane).not.toContainText("complete ranking");
+  await expect(page.getByText("Usage spike detected")).toBeVisible();
+
+  await refresh.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Project scan:" })).toHaveText("Project scan: 1,234 malformed records. No project rows returned; usage is uncertain.");
+  await expect(project).toHaveCount(0);
+  await expect(page.getByRole("cell", { name: "claude-sonnet-4-6" })).toBeVisible();
+
+  await refresh.click();
+  await expect(project).toBeVisible();
+  await expect(page.getByText(/^Project scan:/)).toHaveCount(0);
+  await expect(pane).toContainText("Share uses cost across this complete ranking.");
+});
+
 test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
