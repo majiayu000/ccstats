@@ -168,6 +168,32 @@ test("separates model turns from independently counted tool calls", { tag: "@des
   await expect(page.getByTestId("activity-turn-count")).toHaveText("2");
 });
 
+test("keeps rare calls visible without claiming the other tool made every call", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.turnToolBreakdown;
+    bridge.turnToolBreakdown = async (source, range) => {
+      const result = await original(source, range);
+      if (range === "today") {
+        result.tools = [{ name: "Read", calls: 9999 }, { name: "Bash", calls: 1 }];
+        result.tool_calls_total = 10000;
+      } else {
+        result.tools = [{ name: "Read", calls: 10001 }];
+        result.tool_calls_total = 10001;
+      }
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Turns & tools" }).click();
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("10,000");
+  await expect(page.getByText("9,999 · >99.9%", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 · <0.1%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByText("10,001 · 100.0%", { exact: true })).toBeVisible();
+});
+
 test("explains signed provider adjustments on individual turns even when they cancel out", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
