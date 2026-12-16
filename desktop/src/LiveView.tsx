@@ -26,6 +26,7 @@ export function useLiveUsage(
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
+  const hasSnapshot = useRef(false);
 
   const refresh = useCallback(async (resetBaseline = false, poll?: { active: boolean }) => {
     if (!selectedSource || (!resetBaseline && refreshingRef.current)) return;
@@ -33,7 +34,9 @@ export function useLiveUsage(
     const isCurrent = () => request === requestId.current && poll?.active !== false;
     refreshingRef.current = true;
     setRefreshing(true);
-    if (!poll) setError(null);
+    // A retry still shows the previous snapshot until a new scan succeeds.
+    if (resetBaseline) hasSnapshot.current = false;
+    if (!poll && !hasSnapshot.current) setError(null);
     if (resetBaseline) {
       setOverview(null);
       setStart(null);
@@ -51,6 +54,7 @@ export function useLiveUsage(
       if (!today) throw new Error("Today is missing from the usage response.");
       if (!isCurrent()) return;
       const now = new Date().toISOString();
+      hasSnapshot.current = true;
       setError(null);
       setOverview(next);
       setUpdatedAt(now);

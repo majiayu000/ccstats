@@ -585,6 +585,43 @@ for (const action of ["switching source", "pausing and resuming"] as const) {
   });
 }
 
+test("keeps the last snapshot warning throughout a manual Live retry", async ({ page }) => {
+  await page.clock.install();
+  await injectBridge(page, { liveGrowth: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  const total = page.getByTestId("live-total-tokens");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  const warning = page.getByRole("alert");
+  await expect(total).toHaveText("1,240");
+  await page.getByRole("button", { name: "Pause monitoring" }).click();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverview;
+    let attempts = 0;
+    bridge.usageOverview = async (source) => {
+      if (++attempts === 1) throw new Error("Ledger temporarily busy");
+      await new Promise<void>((resolve) => {
+        window.addEventListener("finish-manual-live-read", () => resolve(), { once: true });
+      });
+      return original(source);
+    };
+  });
+
+  await refresh.click();
+  await expect(warning).toContainText("Ledger temporarily busy");
+  await refresh.click();
+  await expect(refresh).toBeDisabled();
+  await expect(total).toHaveText("1,240");
+  await expect(warning).toContainText("showing the last trusted snapshot");
+  await expect(warning).toContainText("Ledger temporarily busy");
+  await page.evaluate(() => window.dispatchEvent(new Event("finish-manual-live-read")));
+  await expect(total).toHaveText("1,490");
+  await expect(warning).toHaveCount(0);
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Resume monitoring" })).toBeVisible();
+});
+
 test("a paused poll preserves the last warning and allows manual refresh", async ({ page }) => {
   await page.clock.install();
   await injectBridge(page, { liveGrowth: true });
