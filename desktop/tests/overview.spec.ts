@@ -348,6 +348,40 @@ test("does not present a lower-bound monthly cost as exact budget spend", { tag:
   await expect(page.getByRole("definition").filter({ hasText: "Lower bound" })).toBeVisible();
 });
 
+test("keeps rounded spike changes consistent with complete-day totals", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageHistory;
+    bridge.usageHistory = async (source, range) => {
+      const result = await read(source, range);
+      const latest = Number(document.body.dataset.latestTokens);
+      return {
+        ...result, as_of_date: "2028-02-05",
+        points: result.points.slice(0, 4).map((point, i) => {
+          const total = i === 3 ? latest : 10000;
+          return {
+            ...point, date: "2028-02-0" + (i + 1),
+            tokens: { ...point.tokens, input_tokens: total, output_tokens: 0, total_tokens: total },
+          };
+        }),
+      };
+    };
+  });
+  const comparison = page.getByRole("status", { name: "Usage spike comparison" });
+  for (const [total, label] of [
+    [19999, "<100.0%"], [20000, "100.0%"], [1, ">-100.0%"],
+    [10001, "0.01%"], [9999, "-0.01%"], [10000, "0.0%"],
+  ] as const) {
+    await page.evaluate((value) => { document.body.dataset.latestTokens = String(value); }, total);
+    await page.getByRole("button", { name: total === 19999 ? "Top consumers" : "Refresh ledger" }).click();
+    await expect(comparison.getByTestId("anomaly-change")).toHaveText(label);
+    await expect(comparison).toContainText(total === 20000 ? "Usage spike detected" : "No usage spike");
+  }
+});
+
 test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
