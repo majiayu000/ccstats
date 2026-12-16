@@ -36,7 +36,17 @@ export function MachinesView({ bridge, sources }: { bridge: DesktopBridge; sourc
       const findings = await bridge.sourceDiagnostics();
       const names = readySourcesForAggregation(sources, findings);
       if (names.length === 0) throw new Error("No registered sources are available to capture.");
-      setRollup(await bridge.saveMachineSnapshot(machineName, await bridge.usageOverviews(names)));
+      const snapshots = await bridge.usageOverviews(names);
+      // A successful scan can still have no usable data for an entire source.
+      // Do not replace the local snapshot with unconfirmed zeros in that case.
+      const unconfirmed = snapshots.find((source) =>
+        source.summaries.some((row) => row.parse_error_entries > 0)
+        && source.summaries.every((row) => row.valid_entries === 0 && row.tokens.total_tokens === 0),
+      );
+      if (unconfirmed) {
+        throw new Error(`Snapshot not saved. ${unconfirmed.display_name} reported scan errors with no usable records in any captured period. Check the source and try again.`);
+      }
+      setRollup(await bridge.saveMachineSnapshot(machineName, snapshots));
     } catch (nextError) {
       setError(errorMessage(nextError));
     } finally {
