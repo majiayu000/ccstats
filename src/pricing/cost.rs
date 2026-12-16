@@ -406,13 +406,17 @@ mod tests {
                     .all(|model| model.estimated_weekly_tokens.is_none())
             );
             // Two requests at $0.08 input + $0.036 cached + $0.04 output each.
-            let expected = 202_000.0 * (0.336 * 100.0 / used_pct) / 0.312;
+            // None of the observed models has GPT-6.3 Astra's 3x quota rate.
+            let expected = 3.0 * 202_000.0 * (0.336 * 100.0 / used_pct) / 0.312;
             assert!((estimate.astra_equivalent_weekly_tokens.unwrap() - expected).abs() < 1e-6);
             assert_ne!(
                 estimate.astra_equivalent_weekly_tokens,
                 Some(estimate.estimated_weekly_tokens)
             );
-            assert!((estimate.sol_equivalent_weekly_tokens.unwrap() - expected * 4.0).abs() < 1e-5);
+            assert!(
+                (estimate.sol_equivalent_weekly_tokens.unwrap() - expected * 4.0 / 3.0).abs()
+                    < 1e-5
+            );
 
             // A catalog override must reprice Sol independently of Astra.
             let mut custom = db.get_pricing("gpt-6.2-sol").unwrap();
@@ -423,7 +427,7 @@ mod tests {
                     .unwrap();
             let ratio = changed.sol_equivalent_weekly_tokens.unwrap()
                 / changed.astra_equivalent_weekly_tokens.unwrap();
-            assert!((ratio - 0.312 / 0.096).abs() < 1e-9);
+            assert!((ratio - 0.312 / 0.096 / 3.0).abs() < 1e-9);
 
             let fallback_estimate = estimate_codex_weekly_value_with_pricing(
                 &quota,

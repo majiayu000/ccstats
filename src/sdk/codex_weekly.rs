@@ -4,7 +4,7 @@ use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::pricing::{PricingDb, calculate_cost, sum_model_costs};
+use crate::pricing::{PricingDb, calculate_cost, matches_openai_model, sum_model_costs};
 use crate::source::{
     CodexQuotaError, CodexWeeklyQuota, load_weekly_quota_from_home,
     load_weekly_window_usage_from_home,
@@ -27,7 +27,8 @@ pub struct CodexWeeklyValueEstimate {
     /// GPT-6.3 Astra API-price conversion using this device's input/cache/output mix.
     /// Does not require a single-model quota span; None means Astra pricing is unavailable.
     pub astra_equivalent_weekly_tokens: Option<f64>,
-    /// GPT-6.2 Sol conversion, independently priced using the same request mix.
+    /// GPT-6.2 Sol conversion, independently priced using the same request mix
+    /// and adjusted for GPT-6.3 Astra's larger included quota (see `quota_weight`).
     #[serde(default)]
     pub sol_equivalent_weekly_tokens: Option<f64>,
     /// Single-model capacities calibrated from this window's local samples.
@@ -269,16 +270,30 @@ fn estimate_codex_weekly_value_for_window_with_pricing(
         return Err(CodexWeeklyValueError::NonFiniteEstimate);
     }
 
+    // API prices alone do not say how fast each model drains the plan quota:
+    // GPT-6.3 Astra draws about a third as much per API dollar as other models.
+    // Weight every model's cost by its quota rate so the observed burn converts
+    // into each target model at that model's own rate.
+    let observed_quota_cost: f64 = usage
+        .models
+        .iter()
+        .map(|(model, stats)| calculate_cost(stats, model, pricing_db) * quota_weight(model))
+        .sum();
+    let weekly_quota_cost = observed_quota_cost * scale;
+    if !weekly_quota_cost.is_finite() || weekly_quota_cost <= 0.0 {
+        return Err(CodexWeeklyValueError::NonFiniteEstimate);
+    }
+
     // Replay the exact same request mix at each model's standard rates.
     // Preserve long-context buckets but never reuse another model's recorded costs.
     let mut replay = usage.stats.clone();
     replay.recorded_cost_entries = 0;
     let equivalent = |model: &str| -> Result<Option<f64>, CodexWeeklyValueError> {
-        let cost = calculate_cost(&replay, model, pricing_db);
+        let cost = calculate_cost(&replay, model, pricing_db) * quota_weight(model);
         if !cost.is_finite() || cost <= 0.0 {
             return Ok(None);
         }
-        let tokens = observed_tokens as f64 * (estimated_weekly_value_usd / cost);
+        let tokens = observed_tokens as f64 * (weekly_quota_cost / cost);
         if !tokens.is_finite() {
             return Err(CodexWeeklyValueError::NonFiniteEstimate);
         }
@@ -318,6 +333,18 @@ fn estimate_codex_weekly_value_for_window_with_pricing(
         valid_entries: usage.valid_entries,
         dedup_skipped_entries: usage.dedup_skipped_entries,
     })
+}
+
+/// Share of the plan quota a model draws per standard API dollar, relative to
+/// other Codex models. `OpenAI` includes about 3x as much GPT-6.3 Astra usage as
+/// GPT-6.2 Astra at Standard speed while both keep the same API price
+/// (<https://help.openai.com/en/articles/20001275>).
+fn quota_weight(model: &str) -> f64 {
+    if matches_openai_model(model, "gpt-6.3-astra") {
+        1.0 / 3.0
+    } else {
+        1.0
+    }
 }
 
 #[cfg(test)]
@@ -360,6 +387,61 @@ mod tests {
                 error,
                 CodexWeeklyValueWindowError::InvalidWindow { .. }
             ));
+        }
+    }
+
+    #[test]
+    fn weekly_sol_conversion_accounts_for_astra_63_quota_rate() {
+        use crate::source::{CodexQuotaStatus, CodexWeeklyQuota};
+
+        let quota = CodexWeeklyQuota {
+            observed_at: "2026-08-22T00:00:00Z".parse().unwrap(),
+            resets_at: "2026-08-27T00:00:00Z".parse().unwrap(),
+            estimated_depletion_at: None,
+            window_minutes: 10_080,
+            used_pct: 20.0,
+            remaining_pct: 80.0,
+            projected_pct_at_reset: 20.0,
+            status: CodexQuotaStatus::OnTrack,
+        };
+        // Same API price for both Astra versions; Sol costs a quarter of it.
+        // Only GPT-6.3 Astra gets the larger included quota, so observed
+        // GPT-6.2 Astra burn converts into three times as many 6.3 tokens.
+        for (astra, astra_63_per_observed, sol_per_observed) in [
+            ("gpt-6.3-astra", 1.0, 4.0 / 3.0),
+            ("gpt-6.2-astra", 3.0, 4.0),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            std::fs::create_dir(home.path().join("sessions")).unwrap();
+            let line = serde_json::json!({
+                "timestamp": "2026-08-21T01:00:00Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count", "model": astra,
+                    "info": {
+                        "total_token_usage": {"input_tokens": 100_000, "cached_input_tokens": 90_000, "output_tokens": 1_000, "reasoning_output_tokens": 0, "total_tokens": 101_000},
+                        "last_token_usage": {"input_tokens": 100_000, "cached_input_tokens": 90_000, "output_tokens": 1_000, "reasoning_output_tokens": 0, "total_tokens": 101_000}
+                    }
+                }
+            });
+            std::fs::write(home.path().join("sessions/astra.jsonl"), line.to_string()).unwrap();
+            let estimate = estimate_codex_weekly_value_with_pricing(
+                &quota,
+                Some(home.path()),
+                &PricingDb::default(),
+            )
+            .unwrap();
+            let astra_tokens = estimate.astra_equivalent_weekly_tokens.unwrap();
+            let sol_tokens = estimate.sol_equivalent_weekly_tokens.unwrap();
+            let observed = estimate.estimated_weekly_tokens;
+            assert!(
+                (astra_tokens / observed - astra_63_per_observed).abs() < 1e-9,
+                "{astra}: {astra_tokens} / {observed}"
+            );
+            assert!(
+                (sol_tokens / observed - sol_per_observed).abs() < 1e-9,
+                "{astra}: {sol_tokens} / {observed}"
+            );
         }
     }
 }
