@@ -8,6 +8,7 @@ import {
   type AnalyticsQuality,
   rankConsumers,
   type CodexQuotaOverview,
+  type CostEvidence,
   type CostSummary,
   type ProjectDrilldownSummary,
   type RankedConsumer,
@@ -359,11 +360,29 @@ function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHi
   );
 }
 
+function consumerCost(row: CostEvidence, scope: CostEvidence = row) {
+  // Only trusted costs may rank consumers. Preserve review amounts separately.
+  if (row.cost === null || (hasExactCost(scope) && hasExactCost(row))) return { cost: row.cost };
+  const lowerBound = scope.cost !== null && scope.api_equivalent_cost_coverage?.cost_is_lower_bound === true;
+  return { cost: null, reviewCost: { amount: row.cost, lowerBound } };
+}
+
+function consumerAmount(row: RankedConsumer, currency: string) {
+  if (!row.reviewCost) return formatCost(row.cost, currency);
+  return `${row.reviewCost.lowerBound ? "≥ " : "≈ "}${formatCost(row.reviewCost.amount, currency)}`;
+}
+
 function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedConsumer[]; currency: string }) {
   if (rows.length === 0) return null;
   return (
     <section className="work-pane table-pane consumer-pane">
-      <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
+      <header className="pane-heading">
+        <div>
+          <h3>{title}</h3>
+          <p>Share uses {rows[0].share_basis} across this complete ranking.</p>
+          {rows.some((row) => row.reviewCost) && <p>Amounts marked ≈ (review) or ≥ (lower bound) do not determine rank.</p>}
+        </div>
+      </header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
         <tbody>
@@ -373,7 +392,7 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
               <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
               <td>{formatTokens(row.tokens)}</td>
               <td>{row.share.toFixed(1)}%</td>
-              <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td>
+              <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{consumerAmount(row, currency)}</td>
             </tr>
           ))}
         </tbody>
@@ -383,16 +402,16 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
 }
 
 function TopInsightsView({ overview, summary, history, projects, warnings }: { overview: UsageOverview; summary: CostSummary; history: UsageHistory | null; projects: ProjectDrilldownSummary | null; warnings: string[] }) {
-  const models = rankConsumers(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, cost: hasExactCost(summary) && hasExactCost(model) ? model.cost : null })));
+  const models = rankConsumers(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, ...consumerCost(model, summary) })));
   const sources = rankConsumers(overview.source_overviews?.flatMap((source) => {
     const row = source.summaries.find((candidate) => candidate.range === summary.range);
-    return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, cost: hasExactCost(row) ? row.cost : null }] : [];
+    return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, ...consumerCost(row) }] : [];
   }) ?? []);
   const projectRows = rankConsumers(projects?.projects.map((project) => ({
     name: project.project_name,
     projectPath: project.project_path,
     tokens: project.metrics.tokens.total_tokens,
-    cost: hasExactCost(project.metrics) ? project.metrics.cost : null,
+    ...consumerCost(project.metrics),
   })) ?? []);
   const anomaly = detectUsageAnomaly(history);
   return (
