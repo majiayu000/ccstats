@@ -16,4 +16,5 @@ pub(crate) use cost::{
 };
 pub(crate) use currency::CurrencyConverter;
 pub(crate) use db::PricingDb;
+pub(crate) use resolver::matches_openai_model;
 pub(crate) use source::PricingSource;

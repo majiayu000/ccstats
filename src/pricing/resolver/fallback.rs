@@ -59,7 +59,7 @@ fn with_long_context(mut pricing: ModelPricing) -> ModelPricing {
     pricing
 }
 
-fn matches_openai_model(model: &str, name: &str) -> bool {
+pub(crate) fn matches_openai_model(model: &str, name: &str) -> bool {
     let bare = model.rsplit('/').next().unwrap_or(model);
     let bare = bare.strip_prefix("openai.").unwrap_or(bare);
     let Some(suffix) = bare.strip_prefix(name) else {
