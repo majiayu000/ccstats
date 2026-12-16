@@ -1119,6 +1119,33 @@ test("keeps history visible and retries a failed export without reloading", asyn
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("leaves a time slot for each unrecorded day between two history bars", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageHistory;
+    bridge.usageHistory = async (source, range) => {
+      const data = await read(source, range);
+      return range === "today"
+        ? { ...data, as_of_date: "2026-08-31", points: [data.points[4]] }
+        : { ...data, as_of_date: "2026-08-31", points: [data.points[0], data.points[3]] };
+    };
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "This month", exact: true }).click();
+  const bars = page.getByRole("group", { name: "Token history chart" }).locator(".chart-slot");
+  await expect(bars).toHaveCount(2);
+  const metrics = await bars.evaluateAll((elements) => elements.map((element) => {
+    const bounds = element.getBoundingClientRect();
+    return { width: bounds.width, left: bounds.left, column: (element as HTMLElement).style.gridColumnStart };
+  }));
+  expect(metrics.map(({ column }) => column)).toEqual(["1", "4"]);
+  expect(metrics[1].left - metrics[0].left).toBeGreaterThan(2.5 * metrics[0].width);
+  await expect(page.locator(".history-chart figcaption")).toContainText("2 calendar days have no records");
+  await expect(page.getByRole("row", { name: /2026-08-28|2026-08-29/ })).toHaveCount(0);
+});
+
 test("ignores an old export failure after changing the history range", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
