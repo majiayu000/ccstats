@@ -168,6 +168,40 @@ test("separates model turns from independently counted tool calls", { tag: "@des
   await expect(page.getByTestId("activity-turn-count")).toHaveText("2");
 });
 
+test("counts model calls in shown records separately from turns and tools", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.turnToolBreakdown;
+    bridge.turnToolBreakdown = async (source, range) => {
+      const result = await original(source, range);
+      const total = range === "today" ? 1 : range === "this_week" ? 137 : 0;
+      const turns = Array.from({ length: Math.min(100, total) }, (_, i) => ({
+        ...result.turns[0],
+        message_id: `m-${i}`,
+        model_call_count: i === 0 ? 5 : 1,
+      }));
+      return { ...result, turns, total_turns: total, quality: { ...result.quality, valid_entries: total } };
+    };
+  });
+
+  await page.getByRole("button", { name: "Turns & tools" }).click();
+  const calls = page.getByTestId("activity-shown-model-calls");
+  await expect(page.getByTestId("activity-turn-count")).toHaveText("1");
+  await expect(calls).toHaveText("Model calls in shown rows: 5");
+  await expect(page.getByText("5 calls", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByTestId("activity-turn-count")).toHaveText("137");
+  await expect(calls).toHaveText("Model calls in shown rows: 104");
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
+
+  await page.getByRole("button", { name: "This month" }).click();
+  await expect(page.getByText("0 shown", { exact: true })).toBeVisible();
+  await expect(calls).toHaveCount(0);
+});
+
 test("explains signed provider adjustments on individual turns even when they cancel out", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
