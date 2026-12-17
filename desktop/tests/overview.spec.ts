@@ -365,6 +365,39 @@ test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("identifies each failed Top read even with identical errors and clears them on recovery", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const history = bridge.usageHistory;
+    const projects = bridge.projectDrilldown;
+    let historyReads = 0;
+    let projectReads = 0;
+    bridge.usageHistory = async (source, range) => {
+      if (++historyReads === 1) throw new Error("Ledger busy");
+      return history(source, range);
+    };
+    bridge.projectDrilldown = async (source, range) => {
+      if (++projectReads <= 2) throw new Error("Ledger busy");
+      return projects(source, range);
+    };
+  });
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const warnings = page.locator(".top-workbench > .inline-warning");
+  await expect(warnings).toHaveText(["Usage history unavailable: Ledger busy", "Project ranking unavailable: Ledger busy"]);
+  await expect(page.getByRole("cell", { name: "claude-sonnet-4-6" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByText("Usage spike detected")).toBeVisible();
+  await expect(warnings).toHaveText(["Project ranking unavailable: Ledger busy"]);
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
+  await expect(warnings).toHaveCount(0);
+});
+
 test("distinguishes unreadable, sparse and unrequested spike history", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
