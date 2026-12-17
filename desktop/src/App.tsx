@@ -359,11 +359,17 @@ function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHi
   );
 }
 
-function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedConsumer[]; currency: string }) {
+function rankTable(input: Parameters<typeof rankConsumers>[0]) {
+  return { rows: rankConsumers(input), totalRows: input.length };
+}
+
+function ConsumerTable({ title, rows, totalRows, currency }: { title: string; rows: RankedConsumer[]; totalRows: number; currency: string }) {
   if (rows.length === 0) return null;
   return (
     <section className="work-pane table-pane consumer-pane">
-      <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
+      <header className="pane-heading"><div><h3>{title}</h3><p>{rows.length < totalRows
+        ? `Showing ${formatTokens(rows.length)} of ${formatTokens(totalRows)}. Shares use ${rows[0].share_basis} across all ranked rows.`
+        : `Share uses ${rows[0].share_basis} across this complete ranking.`}</p></div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
         <tbody>
@@ -383,12 +389,12 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
 }
 
 function TopInsightsView({ overview, summary, history, projects, warnings }: { overview: UsageOverview; summary: CostSummary; history: UsageHistory | null; projects: ProjectDrilldownSummary | null; warnings: string[] }) {
-  const models = rankConsumers(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, cost: hasExactCost(summary) && hasExactCost(model) ? model.cost : null })));
-  const sources = rankConsumers(overview.source_overviews?.flatMap((source) => {
+  const models = rankTable(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, cost: hasExactCost(summary) && hasExactCost(model) ? model.cost : null })));
+  const sources = rankTable(overview.source_overviews?.flatMap((source) => {
     const row = source.summaries.find((candidate) => candidate.range === summary.range);
     return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, cost: hasExactCost(row) ? row.cost : null }] : [];
   }) ?? []);
-  const projectRows = rankConsumers(projects?.projects.map((project) => ({
+  const projectRows = rankTable(projects?.projects.map((project) => ({
     name: project.project_name,
     projectPath: project.project_path,
     tokens: project.metrics.tokens.total_tokens,
@@ -424,7 +430,7 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
         )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
-      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={summary.currency} /></div>
+      <div className="consumer-grid"><ConsumerTable title="Models" {...models} currency={summary.currency} /><ConsumerTable title="Sources" {...sources} currency={summary.currency} /><ConsumerTable title="Projects" {...projectRows} currency={summary.currency} /></div>
     </section>
   );
 }

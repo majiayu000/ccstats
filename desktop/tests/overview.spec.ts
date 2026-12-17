@@ -348,6 +348,33 @@ test("does not present a lower-bound monthly cost as exact budget spend", { tag:
   await expect(page.getByRole("definition").filter({ hasText: "Lower bound" })).toBeVisible();
 });
 
+test("shows the denominator when Top displays only five rows", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const result = await original(source, range);
+      const projects = Array.from({ length: range === "today" ? 10 : 5 }, (_, index) => ({
+        ...result.projects[0],
+        project_path: `/work/p${index}`,
+        project_name: `p${index}`,
+      }));
+      return { ...result, projects };
+    };
+  });
+  await page.getByRole("button", { name: "Top consumers", exact: true }).click();
+  const projects = page.locator(".consumer-pane").filter({ has: page.getByRole("heading", { name: "Projects", exact: true }) });
+  await expect(projects).toContainText("Showing 5 of 10. Shares use cost across all ranked rows.");
+  await expect(projects.locator("tbody tr")).toHaveCount(5);
+  await expect(projects.getByRole("cell", { name: "10.0%", exact: true })).toHaveCount(5);
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(projects).toContainText("Share uses cost across this complete ranking.");
+  await expect(projects.getByRole("cell", { name: "20.0%", exact: true })).toHaveCount(5);
+});
+
 test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
