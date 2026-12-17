@@ -326,6 +326,54 @@ test("keeps fresh quota visible when monthly usage fails and retries without sta
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("keeps entered monthly budgets separate when a refresh changes currency", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const remaining = page.getByTestId("budget-remaining");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await budget.fill("250");
+  await expect(remaining).toHaveText("$231.10");
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let refreshes = 0;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      refreshes += 1;
+      if (refreshes === 2) return result;
+      if (refreshes === 3) throw new Error("Temporary ledger error");
+      return {
+        ...result, currency: "EUR",
+        summaries: result.summaries.map((row) => ({
+          ...row, currency: "EUR", cost: row.range === "this_month" ? 15 : row.cost,
+        })),
+      };
+    };
+  });
+  await refresh.click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("€15.00");
+  await expect(budget).toHaveValue("");
+  await expect(remaining).toHaveText("Unknown");
+  await expect(page.getByRole("progressbar", { name: "Monthly budget used" })).toHaveCount(0);
+  await expect(page.getByTestId("quota-value")).toHaveText("$40.00");
+  await budget.fill("80");
+  await expect(remaining).toHaveText("€65.00");
+
+  await refresh.click();
+  await expect(remaining).toHaveText("$231.10");
+  await expect(budget).toHaveValue("250");
+  await refresh.click();
+  await expect(page.getByRole("alert")).toContainText("Temporary ledger error");
+  await expect(budget).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(remaining).toHaveText("€65.00");
+  await expect(budget).toHaveValue("80");
+});
+
 test("distinguishes a missing monthly summary from a zero spend", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
@@ -353,6 +401,35 @@ test("distinguishes a missing monthly summary from a zero spend", async ({ page 
   await expect(page.getByTestId("budget-spent")).toHaveText("$0.00");
   await expect(page.getByTestId("budget-remaining")).toHaveText("$100.00");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("ignores budgets below the input minimum without hiding spend or quota", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const meter = page.getByRole("progressbar", { name: "Monthly budget used" });
+  const remaining = page.getByTestId("budget-remaining");
+  const status = page.locator(".limit-pane").filter({ has: budget }).getByRole("definition").filter({ hasText: /^Unavailable$/ });
+
+  await expect(page.getByTestId("quota-remaining")).toHaveText("75.0%");
+  const calls = await page.evaluate(() => window.__CCSTATS_TEST_CALLS__);
+  await budget.fill("0.001");
+  expect(await budget.evaluate((node) => node instanceof HTMLInputElement && node.validity.rangeUnderflow)).toBe(true);
+  await expect(page.getByText("Enter a monthly budget of at least 0.01.")).toBeVisible();
+  await expect(remaining).toHaveText("Unknown");
+  await expect(meter).toHaveCount(0);
+  await expect(status).toBeVisible();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await expect(page.getByTestId("quota-remaining")).toHaveText("75.0%");
+
+  await budget.fill("0.01");
+  expect(await budget.evaluate((node) => node instanceof HTMLInputElement && node.validity.valid)).toBe(true);
+  await expect(page.getByText("Enter a monthly budget of at least 0.01.")).toHaveCount(0);
+  await expect(remaining).toHaveText("-$18.89");
+  await expect(meter).toBeVisible();
+  await expect(status).toHaveCount(0);
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(calls);
 });
 
 test("does not present a lower-bound monthly cost as exact budget spend", { tag: "@desktop-handover" }, async ({ page }) => {
