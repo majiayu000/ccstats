@@ -363,6 +363,13 @@ function rankTable(input: Parameters<typeof rankConsumers>[0]) {
   return { rows: rankConsumers(input), totalRows: input.length };
 }
 
+function consumerShareLabel(share: number) {
+  const value = share.toFixed(1);
+  if (share > 0 && value === "0.0") return "<0.1";
+  if (share < 100 && value === "100.0") return ">99.9";
+  return value;
+}
+
 function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }: { title: string; rows: RankedConsumer[]; totalRows: number; currency: string; incomplete?: boolean }) {
   if (rows.length === 0) return null;
   return (
@@ -378,7 +385,7 @@ function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }:
               <td>{row.rank}</td>
               <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
               <td>{formatTokens(row.tokens)}</td>
-              <td>{row.share.toFixed(1)}%</td>
+              <td>{consumerShareLabel(row.share)}%</td>
               <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td>
             </tr>
           ))}

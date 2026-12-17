@@ -421,6 +421,32 @@ test("shows the denominator when Top displays only five rows", async ({ page }) 
   await expect(projects.getByRole("cell", { name: "10.0%", exact: true })).toHaveCount(5);
 });
 
+test("Top distinguishes small paid shares from truly free projects", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const result = await original(source, range);
+      const base = result.projects[0];
+      const amounts = range === "today" ? [99.99, 0.01] : [100, 0];
+      const projects = amounts.map((cost, index) => ({
+        ...base, project_path: "/work/p" + index, project_name: "p" + index,
+        metrics: { ...base.metrics, cost, cost_usd: cost },
+      }));
+      return { ...result, projects };
+    };
+  });
+  await page.getByRole("button", { name: "Top consumers", exact: true }).click();
+  const pane = page.locator(".consumer-pane").filter({ has: page.getByRole("heading", { name: "Projects", exact: true }) });
+  const cells = pane.locator("tbody tr td:nth-child(4)");
+  await expect(cells).toHaveText([">99.9%", "<0.1%"]);
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(cells).toHaveText(["100.0%", "0.0%"]);
+});
+
 test("ranks consumers and flags a daily usage spike", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
