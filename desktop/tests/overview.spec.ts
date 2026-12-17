@@ -283,6 +283,41 @@ test("shows Codex quota and calculates a monthly budget", { tag: "@desktop-hando
   await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
 });
 
+test("keeps monthly forecasts on exact budget and watch boundaries", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let first = true;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      const cost = first ? 10.14 : 10.17;
+      first = false;
+      return { ...result, summaries: result.summaries.map((row) =>
+        row.range === "this_month" ? { ...row, cost, cost_usd: cost, until: "2026-08-02" } : row) };
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const status = page.getByRole("region", { name: "Monthly budget" }).getByRole("definition").last();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$10.14");
+  // 10.14 × 31 / 2 = 157.17 exactly.
+  await budget.fill("157.17");
+  await expect(status).toHaveText("Watch");
+  await budget.fill("157.16");
+  await expect(status).toHaveText("Over budget");
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$10.17");
+  // 10.17 × 31 / 2 = 157.635, exactly 90% of 175.15.
+  await budget.fill("175.15");
+  await expect(status).toHaveText("Watch");
+  await budget.fill("175.16");
+  await expect(status).toHaveText("On track");
+});
+
 test("keeps monthly budget available when quota is unavailable", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page, { quotaFail: true });
   await page.goto("/");
@@ -401,6 +436,38 @@ test("distinguishes a missing monthly summary from a zero spend", async ({ page 
   await expect(page.getByTestId("budget-spent")).toHaveText("$0.00");
   await expect(page.getByTestId("budget-remaining")).toHaveText("$100.00");
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("keeps cent totals at the budget boundary when All Sources adds them", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const diagnostics = bridge.sourceDiagnostics;
+    const read = bridge.usageOverview;
+    bridge.sourceDiagnostics = async () => (await diagnostics()).map((row) => ({ ...row, status: "detected" as const }));
+    bridge.usageOverview = async (source) => {
+      const overview = await read(source);
+      const cost = source === "codex" ? 0.20 : 0.10;
+      return { ...overview, summaries: overview.summaries.map((row) =>
+        row.range === "this_month" ? { ...row, cost, cost_usd: cost } : row) };
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(page.getByTestId("budget-spent")).toHaveText("$0.30");
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const meter = page.getByRole("progressbar", { name: "Monthly budget used" });
+  const status = page.getByRole("region", { name: "Monthly budget" }).getByRole("definition").last();
+  await budget.fill("0.30");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$0.00");
+  await expect(status).toHaveText("Watch");
+  await expect(meter).not.toHaveClass(/meter-watch/);
+  await budget.fill("0.29");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("-$0.01");
+  await expect(status).toHaveText("Over budget");
+  await expect(meter).toHaveClass(/meter-watch/);
 });
 
 test("ignores budgets below the input minimum without hiding spend or quota", async ({ page }) => {
