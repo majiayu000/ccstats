@@ -142,6 +142,9 @@ test("explains pricing provenance and partial API-equivalent coverage", async ({
   await expect(page.getByRole("row", { name: /claude-sonnet-4-6/ })).toContainText("≥ $7.42");
 
   await page.getByRole("button", { name: "This month" }).click();
+  await expect(page.getByTestId("trust-displayed-cost")).toHaveText("≈ $18.90");
+  const sourceCost = page.getByRole("row", { name: /Claude Code/ }).getByRole("cell", { name: "≈ $18.90", exact: true });
+  await expect(sourceCost).toHaveClass("unknown-cost");
   await page.getByRole("button", { name: "Overview" }).click();
   await expect(page.getByTestId("total-cost")).toHaveText("≈ $18.90");
   await page.getByRole("button", { name: "Top" }).click();
@@ -149,6 +152,44 @@ test("explains pricing provenance and partial API-equivalent coverage", async ({
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("keeps unpriced totals unknown when one source has a lower bound", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => (await discover()).map((row) => ({ ...row, status: "detected" as const, files: 1 }));
+    const read = bridge.usageOverview;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      if (source === "codex") {
+        const week = result.summaries.find((summary) => summary.range === "this_week")!;
+        week.cost = week.cost_usd = null;
+        week.pricing_source = "unknown";
+        week.api_equivalent_cost_coverage = null;
+        week.models[0].cost = week.models[0].cost_usd = null;
+        week.models[0].pricing_source = "unknown";
+      }
+      return result;
+    };
+  });
+
+  await page.getByLabel("Usage source").selectOption("all");
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByTestId("total-tokens")).toHaveText("16,840");
+  await expect(page.getByTestId("total-cost")).toHaveText("Unknown");
+  await page.getByRole("button", { name: "Inspect pricing" }).click();
+  await expect(page.getByTestId("trust-displayed-cost")).toHaveText("Unknown");
+  await expect(page.getByText("Displayed cost is a lower bound")).toHaveCount(0);
+  await expect(page.getByRole("row", { name: /Claude Code/ })).toContainText("≥ $7.42");
+  await expect(page.getByRole("row", { name: /gpt-5/ }).locator("td.unknown-cost")).toHaveText("Unknown");
+
+  await page.getByRole("button", { name: "This month" }).click();
+  await expect(page.getByTestId("trust-displayed-cost")).toHaveText("$37.80");
+  await expect(page.getByRole("row", { name: /OpenAI Codex/ }).getByRole("cell", { name: "$18.90" })).toHaveClass("known-cost");
 });
 
 test("separates model turns from independently counted tool calls", { tag: "@desktop-handover" }, async ({ page }) => {
