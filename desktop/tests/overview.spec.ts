@@ -168,6 +168,27 @@ test("separates model turns from independently counted tool calls", { tag: "@des
   await expect(page.getByTestId("activity-turn-count")).toHaveText("2");
 });
 
+test("explains tool matching only for sources with tool records", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Turns & tools" }).click();
+
+  const method = page.getByRole("complementary", { name: "Evidence method" });
+  const source = page.getByLabel("Usage source");
+  await expect(method).toContainText("Without a full identity, each record counts.");
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
+
+  await source.selectOption("codex");
+  await expect(method).toContainText("Not applicable: this source does not report tool calls.");
+  await expect(method).not.toContainText("tool-use ID");
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("—");
+
+  await source.selectOption("claude");
+  await expect(method).toContainText("Repeated session key + message ID + tool-use ID combinations count once.");
+  await expect(method).not.toContainText("Not applicable:");
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
+});
+
 test("explains signed provider adjustments on individual turns even when they cancel out", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");

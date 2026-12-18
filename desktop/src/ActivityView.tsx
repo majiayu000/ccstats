@@ -99,7 +99,9 @@ export function ActivityView({ bridge, source, range }: {
           <dl>
             <div><dt>Turn identity</dt><dd>Session + message ID</dd></div>
             <div><dt>Streaming</dt><dd>Completed entry wins</dd></div>
-            <div><dt>Tool identity</dt><dd>Session + message + tool-use ID</dd></div>
+            <div><dt>Tool matching</dt><dd>{data.tool_calls_supported
+              ? "Repeated session key + message ID + tool-use ID combinations count once. Without a full identity, each record counts."
+              : "Not applicable: this source does not report tool calls."}</dd></div>
             <div><dt>Attribution limit</dt><dd>Tool tokens remain unknown</dd></div>
           </dl>
         </aside>
