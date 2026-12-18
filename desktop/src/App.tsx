@@ -77,13 +77,17 @@ function QualityStatus({ summary }: { summary: CostSummary }) {
 
 function AnalysisQualityNotice({ quality, combinedScan = false }: { quality: AnalyticsQuality; combinedScan?: boolean }) {
   if (quality.parse_error_entries === 0 && quality.dedup_skipped_entries === 0) return null;
-  const noValidRecords = !combinedScan && quality.valid_entries === 0 && quality.parse_error_entries > 0;
+  // A filtered scan can include file-level errors without timestamps.
+  const undatedErrors = !combinedScan && quality.parse_error_entries > 0;
+  const noValidRecords = undatedErrors && quality.valid_entries === 0;
+  const errors = formatTokens(quality.parse_error_entries);
   return (
     <aside className={`quality-notice ${noValidRecords ? "quality-notice-error" : ""}`} role={noValidRecords ? "alert" : "status"}>
-      <strong>{noValidRecords ? "No valid records could be parsed." : "Data quality needs review."}</strong>
+      <strong>{noValidRecords ? "No valid records returned for this period." : "Data quality needs review."}</strong>
       <span>
-        {formatTokens(quality.parse_error_entries)} malformed · {formatTokens(quality.dedup_skipped_entries)} deduplicated
-        {combinedScan ? " in the combined scan; malformed dates are not attributable to this selected period." : " in this period."}
+        {undatedErrors ? `Scan errors: ${errors}` : `${errors} malformed`} · {formatTokens(quality.dedup_skipped_entries)} deduplicated
+        {combinedScan ? " in the combined scan; malformed dates are not attributable to this selected period."
+          : undatedErrors ? ". These errors cannot be assigned to a specific period." : " in this period."}
       </span>
     </aside>
   );
