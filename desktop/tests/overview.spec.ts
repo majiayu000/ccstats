@@ -666,6 +666,28 @@ test("persists this machine and imports a remote machine rollup", { tag: "@deskt
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("uses the project scan currency without relabeling model costs in Top", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const report = await original(source, range);
+      report.currency = "EUR";
+      for (const project of report.projects) {
+        project.metrics.currency = "EUR";
+        for (const session of project.sessions) session.metrics.currency = "EUR";
+      }
+      return report;
+    };
+  });
+  await page.getByRole("button", { name: "This month" }).click();
+  await page.getByRole("button", { name: "Top" }).click();
+  await expect(page.getByRole("row", { name: /ccstats/ })).toContainText("€2.40");
+  await expect(page.getByRole("row", { name: /claude-sonnet-4-6/ })).toContainText("$7.42");
+});
+
 test("keeps core evidence in the first viewport and reflows without page overflow", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
