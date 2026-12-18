@@ -88,11 +88,13 @@ export async function injectBridge(page: Page, options: MockOptions = {}) {
       ],
       codexQuotaOverview: async () => {
         if (quotaFail) throw new Error("No current Codex weekly quota snapshot");
+        const now = Date.now();
+        const day = 86_400_000;
         return {
           quota: {
-            observed_at: "2026-09-01T02:00:00Z",
-            resets_at: "2026-09-07T02:00:00Z",
-            estimated_depletion_at: "2026-09-05T02:00:00Z",
+            observed_at: new Date(now).toISOString(),
+            resets_at: new Date(now + 6 * day).toISOString(),
+            estimated_depletion_at: new Date(now + 4 * day).toISOString(),
             window_minutes: 10_080,
             used_pct: 25,
             remaining_pct: 75,
@@ -100,9 +102,9 @@ export async function injectBridge(page: Page, options: MockOptions = {}) {
             status: "likely_exhausted",
           },
           value_estimate: {
-            observed_at: "2026-09-01T02:00:00Z",
-            window_started_at: "2026-08-31T02:00:00Z",
-            resets_at: "2026-09-07T02:00:00Z",
+            observed_at: new Date(now).toISOString(),
+            window_started_at: new Date(now - day).toISOString(),
+            resets_at: new Date(now + 6 * day).toISOString(),
             used_pct: 25,
             observed_cost_usd: 10,
             estimated_weekly_value_usd: 40,
