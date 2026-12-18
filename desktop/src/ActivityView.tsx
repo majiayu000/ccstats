@@ -56,7 +56,12 @@ export function ActivityView({ bridge, source, range }: {
   }
   if (!data) return null;
 
-  const qualityWarning = data.quality.dedup_skipped_entries > 0 || data.quality.parse_error_entries > 0;
+  const scanErrors = data.quality.parse_error_entries;
+  const noParsedTurns = scanErrors > 0 && data.total_turns === 0;
+  const qualityWarning = data.quality.dedup_skipped_entries > 0 || scanErrors > 0;
+  const turnCoverage = data.turns.length < data.total_turns
+    ? `Latest ${data.turns.length} shown`
+    : scanErrors > 0 ? "Scan incomplete" : "Complete window";
   const maxCalls = Math.max(data.tools[0]?.calls ?? 0, 1);
 
   return (
@@ -70,16 +75,23 @@ export function ActivityView({ bridge, source, range }: {
       </header>
 
       <dl className="activity-summary">
-        <div><dt>Model turns</dt><dd data-testid="activity-turn-count">{formatTokens(data.total_turns)}</dd><small>{data.turns.length < data.total_turns ? `Latest ${data.turns.length} shown` : "Complete window"}</small></div>
+        <div><dt>Model turns</dt><dd data-testid="activity-turn-count">{noParsedTurns ? "—" : formatTokens(data.total_turns)}</dd><small>{turnCoverage}</small></div>
         <div><dt>Tool calls</dt><dd data-testid="activity-tool-count">{data.tool_calls_supported ? formatTokens(data.tool_calls_total) : "—"}</dd><small>{data.tool_calls_supported ? `${data.tools.length} tools observed` : "Not reported by source"}</small></div>
-        <div><dt>Data quality</dt><dd className={qualityWarning ? "unknown-cost" : "known-cost"}>{qualityWarning ? "Review" : "Clean"}</dd><small>{formatTokens(data.quality.parse_error_entries)} malformed · {formatTokens(data.quality.dedup_skipped_entries)} deduped</small></div>
+        <div><dt>Data quality</dt><dd className={qualityWarning ? "unknown-cost" : "known-cost"}>{qualityWarning ? "Review" : "Clean"}</dd><small>Scan errors: {formatTokens(scanErrors)} · {formatTokens(data.quality.dedup_skipped_entries)} deduped</small></div>
       </dl>
+
+      {scanErrors > 0 ? (
+        <aside className={noParsedTurns ? "quality-notice quality-notice-error" : "quality-notice"} role={noParsedTurns ? "alert" : "status"}>
+          <strong>{noParsedTurns ? "No model turns were recovered." : "Turn counts may be incomplete."}</strong>
+          <span>Check source access and log format, then refresh activity. Tool calls are read separately.</span>
+        </aside>
+      ) : null}
 
       <div className="activity-grid">
         <section className="work-pane tool-evidence" aria-labelledby="tools-title">
           <header className="pane-heading"><div><h2 id="tools-title">Tool calls</h2><p>Call frequency only; no token cost is assigned to tools.</p></div><span>{data.tool_calls_supported ? `${data.tool_calls_total} total` : "Unsupported"}</span></header>
           {!data.tool_calls_supported ? (
-            <div className="evidence-note"><strong>This source does not expose tool-call records.</strong><p>Turn tokens remain available below. ccstats will not infer tools from transcript text.</p></div>
+            <div className="evidence-note"><strong>This source does not expose tool-call records.</strong><p>{data.turns.length > 0 ? "Turn tokens remain available below. " : ""}ccstats will not infer tools from transcript text.</p></div>
           ) : data.tools.length === 0 ? (
             <div className="evidence-note"><strong>No tool calls in this window.</strong><p>Choose a wider period if you expected tool activity.</p></div>
           ) : (
@@ -107,7 +119,7 @@ export function ActivityView({ bridge, source, range }: {
 
       <section className="work-pane table-pane turn-table" aria-labelledby="turns-title">
         <header className="pane-heading"><div><h2 id="turns-title">Recent model turns</h2><p>Newest first, capped at 100 rows.</p></div><span>{data.turns.length} shown</span></header>
-        {data.turns.length === 0 ? (
+        {noParsedTurns ? null : data.turns.length === 0 ? (
           <div className="evidence-note"><strong>No usage-bearing turns in this window.</strong><p>Run the source once or choose a wider period.</p></div>
         ) : (
           <div className="table-scroll">
