@@ -623,6 +623,37 @@ test("a paused poll preserves the last warning and allows manual refresh", async
   await expect(page.getByRole("button", { name: "Resume monitoring" })).toBeVisible();
 });
 
+test("distinguishes missing machine snapshots from measured zero and unknown cost", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const machines = page.getByRole("button", { name: "Machines", exact: true });
+  await machines.click();
+  const cards = page.locator(".machine-totals");
+  await expect(cards.locator("strong")).toHaveText(["—", "—", "—"]);
+  await expect(cards.getByText("No current snapshot", { exact: true })).toHaveCount(3);
+
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const totals = { today_tokens: 0, week_tokens: 0, month_tokens: 1250, today_cost: 0, week_cost: 0, month_cost: null };
+    bridge.machineRollup = async () => ({
+      local_machine_id: "local-1", local_machine_name: null, currency: "USD",
+      today_current_machines: 0, week_current_machines: 1, month_current_machines: 1,
+      totals,
+      machines: [{
+        machine_id: "remote-1", machine_name: "Remote laptop", captured_at_ms: 1_788_316_800_000,
+        is_local: false, source_count: 1, currency: "USD",
+        today_current: false, week_current: true, month_current: true, totals,
+      }],
+    });
+  });
+  await machines.click();
+  await expect(cards.locator("strong")).toHaveText(["—", "0", "1,250"]);
+  await expect(cards.locator("small")).toHaveText(["No current snapshot", "$0.00", "Unknown"]);
+  await expect(page.getByRole("status")).toContainText("Stale ranges");
+  await expect(page.getByRole("row", { name: /Remote laptop/ })).toBeVisible();
+});
+
 test("persists this machine and imports a remote machine rollup", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
