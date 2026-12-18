@@ -301,6 +301,54 @@ test("keeps fresh quota visible when monthly usage fails and retries without sta
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
+test("keeps entered monthly budgets separate when a refresh changes currency", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+  const budget = page.getByRole("spinbutton", { name: "Monthly budget" });
+  const remaining = page.getByTestId("budget-remaining");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await budget.fill("250");
+  await expect(remaining).toHaveText("$231.10");
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let refreshes = 0;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      refreshes += 1;
+      if (refreshes === 2) return result;
+      if (refreshes === 3) throw new Error("Temporary ledger error");
+      return {
+        ...result, currency: "EUR",
+        summaries: result.summaries.map((row) => ({
+          ...row, currency: "EUR", cost: row.range === "this_month" ? 15 : row.cost,
+        })),
+      };
+    };
+  });
+  await refresh.click();
+  await expect(page.getByTestId("budget-spent")).toHaveText("€15.00");
+  await expect(budget).toHaveValue("");
+  await expect(remaining).toHaveText("Unknown");
+  await expect(page.getByRole("progressbar", { name: "Monthly budget used" })).toHaveCount(0);
+  await expect(page.getByTestId("quota-value")).toHaveText("$40.00");
+  await budget.fill("80");
+  await expect(remaining).toHaveText("€65.00");
+
+  await refresh.click();
+  await expect(remaining).toHaveText("$231.10");
+  await expect(budget).toHaveValue("250");
+  await refresh.click();
+  await expect(page.getByRole("alert")).toContainText("Temporary ledger error");
+  await expect(budget).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(remaining).toHaveText("€65.00");
+  await expect(budget).toHaveValue("80");
+});
+
 test("distinguishes a missing monthly summary from a zero spend", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
