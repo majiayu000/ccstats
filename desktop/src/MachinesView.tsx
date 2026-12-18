@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import type { DesktopBridge, MachineRollup, SourceDescriptor } from "./bridge";
+import type { DesktopBridge, MachineRollup, SourceDescriptor, SourceDiagnosticDescriptor } from "./bridge";
 import { readySourcesForAggregation } from "./bridge";
 import { errorMessage, formatCost, formatTokens } from "./format";
 
 const MAX_BUNDLE_BYTES = 10 * 1024 * 1024;
 
-export function MachinesView({ bridge, sources }: { bridge: DesktopBridge; sources: SourceDescriptor[] }) {
+export function MachinesView({ bridge, sources, onDiagnostics }: {
+  bridge: DesktopBridge;
+  sources: SourceDescriptor[];
+  onDiagnostics: (rows: SourceDiagnosticDescriptor[]) => void;
+}) {
+  // A capture may finish after navigation. Its discovery must not replace newer sidebar data.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const [rollup, setRollup] = useState<MachineRollup | null>(null);
   const [machineName, setMachineName] = useState("This machine");
   const [loading, setLoading] = useState(true);
@@ -34,6 +45,7 @@ export function MachinesView({ bridge, sources }: { bridge: DesktopBridge; sourc
     setError(null);
     try {
       const findings = await bridge.sourceDiagnostics();
+      if (mounted.current) onDiagnostics(findings);
       const names = readySourcesForAggregation(sources, findings);
       if (names.length === 0) throw new Error("No registered sources are available to capture.");
       setRollup(await bridge.saveMachineSnapshot(machineName, await bridge.usageOverviews(names)));
