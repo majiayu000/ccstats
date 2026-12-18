@@ -418,7 +418,7 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
                 <dt>{anomaly.baseline_tokens === null ? "Baseline" : `Average of ${anomaly.sample_days} prior daily totals`}</dt>
                 <dd>{anomaly.baseline_tokens === null ? "—" : formatTokens(Math.round(anomaly.baseline_tokens))}</dd>
               </div>
-              <div><dt>Change</dt><dd data-testid="anomaly-change">{anomaly.change_pct === null ? "—" : `${anomaly.change_pct.toFixed(1)}%`}</dd></div>
+              <div><dt>Change</dt><dd data-testid="anomaly-change">{formatAnomalyChange(anomaly.change_pct)}</dd></div>
             </dl>
           </>
         )}
@@ -464,6 +464,16 @@ function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }) {
       </div>
     </section>
   );
+}
+
+function formatAnomalyChange(change: number | null) {
+  if (change === null) return "—";
+  const label = formatPercent(change);
+  // Classification uses unrounded totals. Don't round a near miss into a doubling or a complete drop.
+  if (change < 100 && label === "100.0%") return "<100.0%";
+  if (change > -100 && label === "-100.0%") return ">-100.0%";
+  if (change !== 0 && (label === "0.0%" || label === "-0.0%")) return `${Number(change.toPrecision(2))}%`;
+  return label;
 }
 
 function formatPercent(value: number) {
