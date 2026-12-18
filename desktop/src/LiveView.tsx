@@ -49,6 +49,11 @@ export function useLiveUsage(
       const next = selectedSource === "all" ? aggregateUsageOverviews(await bridge.usageOverviews(names)) : await bridge.usageOverview(selectedSource);
       const today = next.summaries.find((summary) => summary.range === "today");
       if (!today) throw new Error("Today is missing from the usage response.");
+      // Discovery and parse failures can resolve as an empty summary.
+      // Never establish a zero baseline or a drop to zero on that evidence.
+      if (today.valid_entries === 0 && today.tokens.total_tokens === 0 && today.parse_error_entries > 0) {
+        throw new Error(`Cannot confirm today's usage: no valid entries today. Combined scan errors: ${formatTokens(today.parse_error_entries)}. Their dates are unknown.`);
+      }
       if (!isCurrent()) return;
       const now = new Date().toISOString();
       setError(null);
