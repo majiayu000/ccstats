@@ -212,6 +212,28 @@ test("shows source diagnostics and actionable setup guidance", { tag: "@desktop-
   await expect(page.getByText("Run Codex once")).toBeVisible();
 });
 
+test("keeps an unavailable readiness count distinct from zero until diagnostics recover", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const summary = page.locator(".sidebar-source > small");
+  await expect(summary).toHaveText("2 registered · 1 ready");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => {
+      bridge.sourceDiagnostics = discover;
+      throw new Error("Discovery temporarily unavailable");
+    };
+  });
+
+  await page.getByRole("button", { name: "Diagnostics" }).click();
+  await expect(page.getByRole("alert")).toContainText("Discovery temporarily unavailable");
+  await expect(summary).toHaveText("2 registered · readiness unknown");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(summary).toHaveText("2 registered · 1 ready");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("counts failed source diagnostics separately and updates the totals on refresh", async ({ page }) => {
   await injectBridge(page, { noReadySources: true });
   await page.goto("/");
@@ -1272,7 +1294,10 @@ test("retries source discovery when catalog initialization fails", async ({ page
   await page.goto("/");
 
   await expect(page.getByRole("alert")).toContainText("catalog is unavailable");
+  const summary = page.locator(".sidebar-source > small");
+  await expect(summary).toHaveText("Source counts unavailable");
   await page.getByRole("button", { name: "Try again" }).click();
+  await expect(summary).toHaveText("2 registered · 1 ready");
   await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
   await expect
     .poll(() => page.evaluate(() => window.__CCSTATS_TEST_CATALOG_CALLS__))

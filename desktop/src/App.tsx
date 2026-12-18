@@ -580,6 +580,10 @@ export default function App() {
     const ready = new Set(diagnostics?.filter((row) => (row.status === "detected" || row.status === "configured")).map((row) => row.name) ?? []);
     return sources.filter((source) => source.name !== "all" && ready.has(source.name)).map((source) => source.name);
   }, [diagnostics, sources]);
+  const readiness = diagnostics === null ? "readiness unknown" : `${readySourceNames.length} ready`;
+  const sourceSummary = sources.length > 0
+    ? `${sources.length - 1} registered · ${readiness}`
+    : loading ? "Checking sources…" : "Source counts unavailable";
   const readOverview = useCallback(async (source: string) => {
     if (source !== "all") return bridge.usageOverview(source);
     const request = requestId.current;
@@ -779,7 +783,7 @@ export default function App() {
             </select>
             <span aria-hidden="true">⌄</span>
           </div>
-          <small>{Math.max(sources.length - 1, 0)} registered · {readySourceNames.length} ready</small>
+          <small>{sourceSummary}</small>
         </div>
         <div className="local-status"><Icon name="shield" /><div><strong>Your data stays yours.</strong><small>No transcript upload</small></div></div>
       </aside>
