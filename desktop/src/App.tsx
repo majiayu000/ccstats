@@ -359,11 +359,11 @@ function HistoryView({ data, exporting, exportError, onExport }: { data: UsageHi
   );
 }
 
-function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedConsumer[]; currency: string }) {
+function ConsumerTable({ title, rows, currency, incomplete = false }: { title: string; rows: RankedConsumer[]; currency: string; incomplete?: boolean }) {
   if (rows.length === 0) return null;
   return (
     <section className="work-pane table-pane consumer-pane">
-      <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
+      <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across {incomplete ? "available project data" : "this complete ranking"}.</p></div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
         <tbody>
@@ -394,6 +394,10 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
     tokens: project.metrics.tokens.total_tokens,
     cost: hasExactCost(project.metrics) ? project.metrics.cost : null,
   })) ?? []);
+  const projectErrors = projects?.quality.parse_error_entries ?? 0;
+  const projectWarning = projectErrors > 0
+    ? `Project scan: ${formatTokens(projectErrors)} malformed ${projectErrors === 1 ? "record" : "records"}. ${projectRows.length ? "Project ranking may be incomplete." : "No project rows returned; usage is uncertain."}`
+    : null;
   const anomaly = detectUsageAnomaly(history);
   return (
     <section className="top-workbench" aria-labelledby="top-title">
@@ -424,7 +428,8 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
         )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
-      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={summary.currency} /></div>
+      {projectWarning && <p className="inline-warning" role={projectRows.length ? "status" : "alert"}>{projectWarning}</p>}
+      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} incomplete={projectWarning !== null} currency={summary.currency} /></div>
     </section>
   );
 }
