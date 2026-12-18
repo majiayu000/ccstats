@@ -398,7 +398,7 @@ function TopInsightsView({ overview, summary, history, projects, warnings }: { o
   return (
     <section className="top-workbench" aria-labelledby="top-title">
       <AnalysisQualityNotice quality={costSummaryQuality(summary)} combinedScan />
-      <header className="work-pane pane-heading top-heading"><div><h2 id="top-title">Top consumers</h2><p>Ranked by cost when every row is priced; otherwise by tokens.</p></div></header>
+      <header className="work-pane pane-heading top-heading"><div><h2 id="top-title">Top consumers</h2><p>Ranked by cost when every row is priced and total cost is positive; otherwise by tokens.</p></div></header>
       <aside className={`work-pane anomaly-pane anomaly-${anomaly.status}`} role="status" aria-label="Usage spike comparison">
         {!history ? (
           <div>
