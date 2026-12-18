@@ -483,6 +483,46 @@ fn source_flag_can_select_cursor_without_subcommand() {
 }
 
 #[test]
+fn cursor_daily_keeps_provider_ids_separate_from_fallback_positions() {
+    let root = unique_temp_dir("cursor-mixed-ids");
+    let file = root.join("usage.json");
+    write_file(
+        &file,
+        r#"{"usageEvents":[
+          {"timestamp":"2026-02-06T10:00:00Z","inputTokens":40},
+          {"timestamp":"2026-02-06T10:01:00Z","id":"0","inputTokens":70},
+          {"timestamp":"2026-02-06T10:01:00Z","id":"0","inputTokens":70},
+          {"timestamp":"2026-02-06T10:00:00Z","inputTokens":40}
+        ]}"#,
+    );
+    let (ok, stdout, stderr) = run_ccstats(
+        &[
+            "daily",
+            "--source",
+            "cursor",
+            "-j",
+            "-O",
+            "--no-cost",
+            "--timezone",
+            "UTC",
+            "--since",
+            "2026-02-06",
+            "--until",
+            "2026-02-06",
+        ],
+        &[("CURSOR_USAGE_FILE", &file)],
+    );
+    let _ = fs::remove_dir_all(root);
+    assert!(ok, "stderr: {}", String::from_utf8_lossy(&stderr));
+    let json: Value = serde_json::from_slice(&stdout).expect("json");
+    let days = json.as_array().expect("array output");
+    assert_eq!(days.len(), 1);
+    assert_eq!(days[0]["date"].as_str(), Some("2026-02-06"));
+    assert_eq!(days[0]["input_tokens"].as_i64(), Some(150));
+    assert_eq!(days[0]["total_tokens"].as_i64(), Some(150));
+}
+
+#[test]
 fn source_flag_can_select_grok_without_subcommand() {
     let root = unique_temp_dir("source-flag-grok");
     let grok_home = root.join("grok-home");
