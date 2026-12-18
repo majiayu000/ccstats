@@ -895,6 +895,29 @@ test("aggregates ready sources without scanning missing ledgers", async ({ page 
   await expect(page.getByRole("row", { name: /OpenAI Codex/ })).toHaveCount(0);
 });
 
+test("guides All Sources drilldown to the source picker without losing the overview", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const source = page.getByLabel("Usage source");
+  await expect(page.getByRole("button", { name: "Open explorer" })).toBeVisible();
+  await source.selectOption("all");
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByTestId("total-tokens")).toHaveText("8,420");
+  const reads = await page.evaluate(() => [...window.__CCSTATS_TEST_CALLS__!]);
+  await expect(page.getByRole("button", { name: "View activity" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose source" }).press("Enter");
+  await expect(source).toBeFocused();
+  await expect(source).toHaveValue("all");
+  await expect(page.getByTestId("total-tokens")).toHaveText("8,420");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(reads);
+
+  await source.selectOption("codex");
+  await page.getByRole("button", { name: "View activity" }).click();
+  await expect(page.getByRole("heading", { name: "Turn and tool evidence" })).toBeVisible();
+  await expect(source).toHaveValue("codex");
+  await expect(page.getByRole("button", { name: "This week" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("drills from a project into its real sessions", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
