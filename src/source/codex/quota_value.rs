@@ -163,6 +163,16 @@ fn model_token_samples(
     // Provider percentages are rounded. Require a continuous span of at least
     // five percentage points instead of extrapolating a single rounded tick.
     const MIN_SAMPLE_PCT: f64 = 5.0;
+    // Concurrent sessions log the percentage seen when each request started,
+    // so a rounded tick can appear to fall back by a point after another
+    // session already saw it rise. Small falls are ordering noise; larger ones
+    // are provider adjustments and still split samples.
+    const JITTER_PCT: f64 = 2.0;
+    // A rise that local requests cannot explain was consumed elsewhere (other
+    // devices, cloud tasks) or is an adjustment. Requests are priced very
+    // differently (cache mix, model), so only reject intervals far below the
+    // window's average local tokens per point.
+    const MIN_TOKENS_PER_PCT_RATIO: f64 = 20.0;
     let mut samples: HashMap<String, ModelTokenSample> = HashMap::new();
     let mut timed_entries: Vec<_> = entries
         .iter()
@@ -176,10 +186,28 @@ fn model_token_samples(
         .collect::<Result<Vec<_>, _>>()?;
     timed_entries.sort_by_key(|(timestamp, _)| *timestamp);
     snapshots.sort_by_key(|snapshot| snapshot.observed_at);
+    let mut level = f64::NEG_INFINITY;
+    for snapshot in &mut snapshots {
+        if snapshot.used_pct < level && snapshot.used_pct >= level - JITTER_PCT {
+            snapshot.used_pct = level;
+        }
+        level = snapshot.used_pct;
+    }
     snapshots.dedup_by(|a, b| {
         a.observed_at == b.observed_at
             && a.used_pct.partial_cmp(&b.used_pct) == Some(std::cmp::Ordering::Equal)
     });
+
+    let max_pct = snapshots.iter().map(|s| s.used_pct).fold(0.0, f64::max);
+    let window_tokens: i64 = timed_entries
+        .iter()
+        .map(|(_, entry)| entry.to_stats().total_tokens())
+        .sum();
+    let min_tokens_per_pct = if max_pct > 0.0 {
+        window_tokens as f64 / max_pct / MIN_TOKENS_PER_PCT_RATIO
+    } else {
+        0.0
+    };
 
     let mut entry_index = 0;
     let mut model: Option<&str> = None;
@@ -222,13 +250,12 @@ fn model_token_samples(
                 .get(index + 2)
                 .is_some_and(|next| next.observed_at == after.observed_at);
         // Never bridge ambiguous/contradictory snapshots, resets, saturation,
-        // mixed-model intervals, or quota consumed without local token records.
-        if conflicting_timestamp
-            || delta < 0.0
-            || after.used_pct >= 100.0
-            || mixed
-            || (interval_tokens == 0 && delta > 0.0)
-        {
+        // mixed-model intervals, or quota consumed without matching local
+        // token records (one rounded point may be crossed by a tiny request).
+        let unexplained = delta > 0.0
+            && (interval_tokens == 0
+                || (interval_tokens as f64) < (delta - 1.0) * min_tokens_per_pct);
+        if conflicting_timestamp || delta < 0.0 || after.used_pct >= 100.0 || mixed || unexplained {
             if !conflicting_timestamp && delta >= 0.0 {
                 save(&mut samples, model, tokens, used_pct);
             }
@@ -581,7 +608,7 @@ mod tests {
             [0.0, 1.0, 4.0],
             [10.0, 14.0, 1.0],
             [0.0, 0.0, 100.0],
-            [0.0, 10.0, 9.0],
+            [0.0, 10.0, 7.0],
         ] {
             let usage = samples_for(
                 &percentages
@@ -600,6 +627,39 @@ mod tests {
             );
             assert!(usage.model_samples.is_empty(), "{percentages:?}");
         }
+    }
+
+    #[test]
+    fn concurrent_session_rounding_jitter_does_not_split_samples() {
+        let usage = samples_for(
+            &[0.0, 3.0, 2.0, 4.0, 3.0, 6.0]
+                .into_iter()
+                .enumerate()
+                .map(|(hour, pct)| {
+                    let delta = if hour == 0 { 0 } else { 100 };
+                    sample_event(
+                        hour as u32,
+                        "gpt-6-astra",
+                        hour as i64 * 100,
+                        delta,
+                        Some(pct),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(usage.model_samples["gpt-6-astra"].tokens, 500);
+        assert!((usage.model_samples["gpt-6-astra"].used_pct - 6.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quota_jump_far_beyond_local_tokens_is_not_attributed() {
+        let usage = samples_for(&[
+            sample_event(0, "gpt-6-astra", 0, 0, Some(0.0)),
+            sample_event(1, "gpt-6-astra", 1_000_000_000, 1_000_000_000, Some(10.0)),
+            sample_event(2, "gpt-6-astra", 1_000_000_100, 100, Some(30.0)),
+        ]);
+        assert_eq!(usage.model_samples["gpt-6-astra"].tokens, 1_000_000_000);
+        assert!((usage.model_samples["gpt-6-astra"].used_pct - 10.0).abs() < 1e-6);
     }
 
     #[test]

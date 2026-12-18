@@ -1,6 +1,13 @@
 [advisories]
 # Deny any crates with known security vulnerabilities
 version = 2
+ignore = [
+    # chrono and chrono-tz are unmaintained (no fixed release; jiff or time
+    # recommended). Not vulnerabilities; main replaced both with jiff, but this
+    # 0.12 branch still uses them. Remove once the migration reaches this branch.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; replaced by jiff on main" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz unmaintained; replaced on main" },
+]
 
 [licenses]
 version = 2
