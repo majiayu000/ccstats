@@ -58,13 +58,14 @@ export function ActivityView({ bridge, source, range }: {
 
   const qualityWarning = data.quality.dedup_skipped_entries > 0 || data.quality.parse_error_entries > 0;
   const maxCalls = Math.max(data.tools[0]?.calls ?? 0, 1);
+  const shownModelCalls = data.turns.reduce((sum, turn) => sum + turn.model_call_count, 0);
 
   return (
     <section className="activity-workbench" aria-labelledby="activity-title">
       <header className="work-pane activity-heading">
         <div>
           <h2 id="activity-title">Turn and tool evidence</h2>
-          <p>One turn is one deduplicated usage-bearing model response.</p>
+          <p>A turn is one usage record. It can represent multiple model calls.</p>
         </div>
         <button type="button" className="refresh-button" onClick={() => void load()}>↻ Refresh activity</button>
       </header>
@@ -97,7 +98,7 @@ export function ActivityView({ bridge, source, range }: {
         <aside className="work-pane evidence-method" aria-label="Evidence method">
           <header className="pane-heading"><div><h2>Method</h2><p>What this page can prove.</p></div></header>
           <dl>
-            <div><dt>Turn identity</dt><dd>Session + message ID</dd></div>
+            <div><dt>Turn identity</dt><dd>Source-specific; message IDs are optional</dd></div>
             <div><dt>Streaming</dt><dd>Completed entry wins</dd></div>
             <div><dt>Tool identity</dt><dd>Session + message + tool-use ID</dd></div>
             <div><dt>Attribution limit</dt><dd>Tool tokens remain unknown</dd></div>
@@ -106,7 +107,14 @@ export function ActivityView({ bridge, source, range }: {
       </div>
 
       <section className="work-pane table-pane turn-table" aria-labelledby="turns-title">
-        <header className="pane-heading"><div><h2 id="turns-title">Recent model turns</h2><p>Newest first, capped at 100 rows.</p></div><span>{data.turns.length} shown</span></header>
+        <header className="pane-heading">
+          <div>
+            <h2 id="turns-title">Recent model turns</h2>
+            <p>Newest first, capped at 100 rows.</p>
+            {data.turns.length > 0 && <p data-testid="activity-shown-model-calls">Model calls in shown rows: {formatTokens(shownModelCalls)}</p>}
+          </div>
+          <span>{data.turns.length} shown</span>
+        </header>
         {data.turns.length === 0 ? (
           <div className="evidence-note"><strong>No usage-bearing turns in this window.</strong><p>Run the source once or choose a wider period.</p></div>
         ) : (
