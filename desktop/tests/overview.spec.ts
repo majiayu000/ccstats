@@ -258,6 +258,40 @@ test("shows Codex quota and calculates a monthly budget", { tag: "@desktop-hando
   await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
 });
 
+test("keeps weekly quota boundaries distinct from rounded forecasts", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.codexQuotaOverview;
+    const readings = [
+      { used_pct: 99.99, remaining_pct: 0.01, projected_pct_at_reset: 100.01, status: "likely_exhausted" },
+      { used_pct: 0.01, remaining_pct: 99.99, projected_pct_at_reset: 89.99, status: "on_track" },
+      { used_pct: 100, remaining_pct: 0, projected_pct_at_reset: 105, status: "exhausted" },
+    ] as const;
+    let index = 0;
+    bridge.codexQuotaOverview = async () => {
+      const result = await read();
+      return { ...result, quota: { ...result.quota, ...readings[index++] } };
+    };
+  });
+
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("quota-used")).toHaveText(">99.9%");
+  await expect(page.getByTestId("quota-remaining")).toHaveText("<0.1%");
+  await expect(page.getByText(">100.0%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByTestId("quota-used")).toHaveText("<0.1%");
+  await expect(page.getByTestId("quota-remaining")).toHaveText(">99.9%");
+  await expect(page.getByText("<90.0%", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByTestId("quota-used")).toHaveText("100.0%");
+  await expect(page.getByTestId("quota-remaining")).toHaveText("0.0%");
+  await expect(page.getByText("105.0%", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+});
+
 test("keeps monthly budget available when quota is unavailable", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectBridge(page, { quotaFail: true });
   await page.goto("/");
