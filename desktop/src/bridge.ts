@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type UsageRange = "today" | "this_week" | "this_month";
+export type HistoryExportFormat = "csv" | "json" | "csv-details";
 
 export interface SourceDescriptor {
   source: string;
@@ -514,7 +515,7 @@ export interface DesktopBridge {
   projectDrilldown: (source: string, range: UsageRange) => Promise<ProjectDrilldownSummary>;
   usageHistory: (source: string, range: UsageRange) => Promise<UsageHistory>;
   turnToolBreakdown: (source: string, range: UsageRange) => Promise<TurnToolBreakdown>;
-  exportHistory: (source: string, range: UsageRange, format: "csv" | "json") => Promise<string>;
+  exportHistory: (source: string, range: UsageRange, format: HistoryExportFormat) => Promise<string>;
   machineRollup: () => Promise<MachineRollup>;
   saveMachineSnapshot: (machineName: string, sources: UsageOverview[]) => Promise<MachineRollup>;
   exportMachineBundle: () => Promise<string>;

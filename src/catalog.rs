@@ -723,10 +723,30 @@ impl UsageHistory {
     ///
     /// Returns an error when the history contains non-finite numeric values.
     pub fn to_csv(&self) -> Result<String, SdkError> {
+        self.to_csv_with_token_details(false)
+    }
+
+    /// Serializes CSV with two additional token accounting columns at the end.
+    ///
+    /// The 1-hour cache writes are already part of total cache writes. The signed
+    /// provider adjustment reconciles the additive token buckets with the total.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the history contains non-finite numeric values.
+    pub fn to_detailed_csv(&self) -> Result<String, SdkError> {
+        self.to_csv_with_token_details(true)
+    }
+
+    fn to_csv_with_token_details(&self, token_details: bool) -> Result<String, SdkError> {
         validate_history_floats(self)?;
         let mut csv = String::from(
-            "date,currency,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_read_tokens,cache_hit_rate,total_tokens,records,cost,cost_usd,cost_status,cost_kind,pricing_source,cost_is_lower_bound,valid_entries,dedup_skipped_entries,parse_error_entries\r\n",
+            "date,currency,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_read_tokens,cache_hit_rate,total_tokens,records,cost,cost_usd,cost_status,cost_kind,pricing_source,cost_is_lower_bound,valid_entries,dedup_skipped_entries,parse_error_entries",
         );
+        if token_details {
+            csv.push_str(",cache_creation_1h_tokens,reported_total_adjustment");
+        }
+        csv.push_str("\r\n");
         for point in &self.points {
             let values = [
                 point.date.to_string(),
@@ -761,6 +781,12 @@ impl UsageHistory {
                 self.quality.parse_error_entries.to_string(),
             ];
             csv.push_str(&values.join(","));
+            if token_details {
+                csv.push(',');
+                csv.push_str(&point.tokens.cache_creation_1h_tokens.to_string());
+                csv.push(',');
+                csv.push_str(&point.tokens.reported_total_adjustment.to_string());
+            }
             csv.push_str("\r\n");
         }
         Ok(csv)
@@ -849,6 +875,77 @@ mod tests {
                 .to_string()
                 .contains("does not support project drilldown")
         );
+    }
+
+    #[test]
+    fn history_csv_preserves_token_accounting_evidence() {
+        let cases = [(1, 15, 25), (2, 0, -25), (3, 20, 0)];
+        let points = cases
+            .into_iter()
+            .map(|(day, one_hour, adjustment)| {
+                let stats = Stats {
+                    input_tokens: 100,
+                    output_tokens: 20,
+                    reasoning_tokens: 7,
+                    cache_creation: 80,
+                    cache_creation_1h: one_hour,
+                    cache_read: 40,
+                    reported_total_adjustment: adjustment,
+                    ..Stats::default()
+                };
+                DailyUsagePoint {
+                    date: Date::new(2026, 9, day).unwrap(),
+                    currency: "USD".to_string(),
+                    tokens: token_breakdown(&stats, true),
+                    records: 1,
+                    cost: None,
+                    cost_usd: None,
+                    cost_status: HistoryCostStatus::Unknown,
+                    cost_kind: "unknown".to_string(),
+                    pricing_source: "unknown".to_string(),
+                    api_equivalent_cost_coverage: None,
+                }
+            })
+            .collect();
+        let history = UsageHistory {
+            source: UsageSource::Claude,
+            source_name: "claude".to_string(),
+            display_name: "Claude Code".to_string(),
+            range: UsageRange::ThisMonth,
+            as_of_date: Date::new(2026, 9, 4).unwrap(),
+            currency: "USD".to_string(),
+            points,
+            quality: AnalyticsQuality {
+                valid_entries: 3,
+                dedup_skipped_entries: 0,
+                parse_error_entries: 0,
+            },
+        };
+
+        let legacy_csv = history.to_csv().unwrap();
+        let csv = history.to_detailed_csv().unwrap();
+        let mut legacy_lines = legacy_csv.lines();
+        let mut lines = csv.lines();
+        let columns: Vec<_> = lines.next().unwrap().split(',').collect();
+        assert_eq!(columns.len(), 21);
+        let legacy_header: Vec<_> = legacy_lines.next().unwrap().split(',').collect();
+        assert_eq!(legacy_header.as_slice(), &columns[..19]);
+        assert_eq!(columns[5], "cache_creation_tokens");
+        assert_eq!(columns[8], "total_tokens");
+        assert_eq!(columns[19], "cache_creation_1h_tokens");
+        assert_eq!(columns[20], "reported_total_adjustment");
+        for (_, one_hour, adjustment) in cases {
+            let row: Vec<_> = lines.next().unwrap().split(',').collect();
+            let legacy_row: Vec<_> = legacy_lines.next().unwrap().split(',').collect();
+            assert_eq!(row.len(), columns.len());
+            assert_eq!(legacy_row.as_slice(), &row[..19]);
+            assert_eq!(row[5], "80");
+            assert_eq!(row[8].parse::<i64>().unwrap(), 247 + adjustment);
+            assert_eq!(row[19].parse::<i64>().unwrap(), one_hour);
+            assert_eq!(row[20].parse::<i64>().unwrap(), adjustment);
+        }
+        assert_eq!(lines.next(), None);
+        assert_eq!(legacy_lines.next(), None);
     }
 
     #[test]

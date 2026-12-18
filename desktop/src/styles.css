@@ -222,7 +222,7 @@ td small { display: block; font-size: 11px; }
 .inspector-empty > span { font-size: 32px; color: #a7b19a; margin-bottom: 15px; }
 .inspector-empty p { margin-top: 10px; }
 .mono-detail { font-family: var(--mono); overflow-wrap: anywhere; }
-.export-actions { display: flex; gap: 8px; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .export-actions button { font-size: 12px; }
 .history-chart { padding: 20px 25px 22px; overflow-x: auto; }
 .chart-plot { height: 235px; padding-top: 28px; display: flex; align-items: flex-end; gap: 8px; border-bottom: 1px solid #d8ddce; background: repeating-linear-gradient(to top, transparent 0, transparent 50px, #e9ece2 50px, #e9ece2 51px); }
