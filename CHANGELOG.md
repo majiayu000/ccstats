@@ -4,14 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
 ### Added
 - Release archives include `LICENSE` and `THIRD_PARTY_NOTICES.md`, generated from the dependency tree with `cargo about`.
 - Desktop installers ship `LICENSE` and `THIRD_PARTY_NOTICES.md` as app resources, covering the desktop Rust crates and the bundled npm packages and fonts.
 
 ### Changed
 - `--jq` without jq on PATH now says how to fix it: install jq or run without `--jq`.
-- Replace the unmaintained `chrono` (RUSTSEC-2026-0543) with `jiff` 0.2 and adopt `agent-sessions` 0.5. The SDK's public times are now `jiff::Timestamp` and its dates `jiff::civil::Date`. Usage timestamps keep the previous `+00:00` RFC 3339 form; serialized SDK and sync times drop trailing zeros in fractional seconds (`.120Z` is now `.12Z`), which both libraries read as the same instant.
+- **Breaking SDK change.** Replace the unmaintained `chrono` (RUSTSEC-2026-0543) with `jiff` 0.2 and adopt `agent-sessions` 0.5. The SDK's public times are now `jiff::Timestamp` and its dates `jiff::civil::Date`. Usage timestamps keep the previous `+00:00` RFC 3339 form; serialized SDK and sync times drop trailing zeros in fractional seconds (`.120Z` is now `.12Z`), which both libraries read as the same instant.
 - Rebuild usage facts once in `usage-facts-v4.sqlite3` so timestamps before the Unix epoch use the corrected millisecond and timezone boundaries.
+
+### Fixed
+- Keep usable exchange rates when a quote is missing or invalid, and avoid repeated refresh requests for stale rates.
+- Mark estimated costs in budget CSV exports and round cache hit rates consistently in CSV and JSON.
+- Keep project rankings stable when costs are hidden. Reset the Live baseline on scope changes and reject mixed date windows in All Sources.
+- Preserve Codex weekly quota samples across concurrent sessions and keep weekly usage visible if the monthly read fails.
 
 ## [0.12.0] - 2026-11-05
 
