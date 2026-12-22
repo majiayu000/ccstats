@@ -119,3 +119,27 @@ test("does not attribute combined-scan parse errors to the selected period", asy
   await expect(page.getByTestId("unattributed-parse-errors")).toContainText("cannot be assigned to today");
   await expect(page.getByText("ledger is quiet")).toHaveCount(0);
 });
+
+test("shows each view's actual scope without resetting the chosen period", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const footer = page.getByRole("contentinfo");
+  const open = (name: string) => page.getByRole("button", { name, exact: true }).click();
+
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await open("This month");
+  await expect(footer).toContainText("Claude Code · This month");
+  await open("Live");
+  await expect(page.getByTestId("live-total-tokens")).toHaveText("1,240");
+  await expect(footer).toContainText("Claude Code · Today");
+  await open("Limits");
+  await expect(footer).toContainText("Weekly Codex quota · Monthly budget for Claude Code");
+  await open("Diagnostics");
+  await expect(footer).toContainText("All registered sources");
+  await open("Machines");
+  await expect(footer).toContainText("Machine snapshots · Today, this week, this month");
+
+  await open("Overview");
+  await expect(page.getByRole("button", { name: "This month" })).toHaveAttribute("aria-pressed", "true");
+  await expect(footer).toContainText("Claude Code · This month");
+});

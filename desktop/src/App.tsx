@@ -51,6 +51,16 @@ const RANGE_OPTIONS: ReadonlyArray<{ value: UsageRange; label: string }> = [
   { value: "today", label: "Today" }, { value: "this_week", label: "This week" }, { value: "this_month", label: "This month" },
 ];
 
+function workspaceScope(view: AnalyticsView, source: string, range: string) {
+  switch (view) {
+    case "live": return `${source} · Today`;
+    case "limits": return `Weekly Codex quota · Monthly budget for ${source}`;
+    case "diagnostics": return "All registered sources";
+    case "machines": return "Machine snapshots · Today, this week, this month";
+    default: return `${source} · ${range}`;
+  }
+}
+
 export default function App() {
   const bridge = useMemo(() => desktopBridge(), []);
   const requestId = useRef(0);
@@ -334,7 +344,7 @@ export default function App() {
             <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} /></div>
           ) : null}
         </main>
-        <footer className="workspace-footer"><span><span className="footer-mark">cc.</span> A clearer picture of your AI usage.</span><span>{selectedSourceLabel} · {selectedRangeLabel}</span></footer>
+        <footer className="workspace-footer"><span><span className="footer-mark">cc.</span> A clearer picture of your AI usage.</span><span>{workspaceScope(view, selectedSourceLabel, selectedRangeLabel)}</span></footer>
       </div>
     </div>
   );
