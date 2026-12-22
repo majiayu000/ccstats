@@ -30,6 +30,7 @@ export function useLiveUsage(
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
+  // The snapshot on screen: its scope and token total, or null before the first good read.
   const lastToday = useRef<{ scope: string; tokens: number } | null>(null);
 
   const refresh = useCallback(async (resetBaseline = false, poll?: { active: boolean }) => {
@@ -38,13 +39,14 @@ export function useLiveUsage(
     const isCurrent = () => request === requestId.current && poll?.active !== false;
     refreshingRef.current = true;
     setRefreshing(true);
-    if (!poll) setError(null);
     if (resetBaseline) {
       lastToday.current = null;
       setOverview(null);
       setStart(null);
       setUpdatedAt(null);
     }
+    // A manual retry keeps the warning while an earlier snapshot is still on screen.
+    if (!poll && !lastToday.current) setError(null);
     try {
       const findings = selectedSource === "all" ? await bridge.sourceDiagnostics() : [];
       // Check the request and polling lifetime before publishing readiness or starting a scan.
