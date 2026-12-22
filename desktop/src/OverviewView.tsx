@@ -1,5 +1,5 @@
 import { hasExactCost, type CostSummary, type SourceDescriptor, type TokenBreakdown, type UsageOverview, type UsageRange } from "./bridge";
-import { formatCost, formatTokens } from "./format";
+import { costIsLowerBound, displayedCost, formatTokens } from "./format";
 import { Icon } from "./Icon";
 import type { AnalyticsView } from "./App";
 import { EmptyState } from "./shared";
@@ -25,14 +25,6 @@ function QualityStatus({ summary }: { summary: CostSummary }) {
       </dl>
     </aside>
   );
-}
-
-function costIsLowerBound(summary: CostSummary) {
-  return summary.cost !== null && summary.api_equivalent_cost_coverage?.cost_is_lower_bound === true;
-}
-
-function displayedCost(summary: CostSummary) {
-  return `${costIsLowerBound(summary) ? "≥ " : summary.cost !== null && !hasExactCost(summary) ? "≈ " : ""}${formatCost(summary.cost, summary.currency)}`;
 }
 
 function TokenMap({ tokens }: { tokens: TokenBreakdown }) {
@@ -93,7 +85,7 @@ function ModelTable({ summary }: { summary: CostSummary }) {
                 <td>{formatTokens(model.tokens.output_tokens)}</td>
                 <td>{formatTokens(model.tokens.cache_read_tokens)}</td>
                 <td>{formatTokens(model.tokens.total_tokens)}</td>
-                <td className={hasExactCost(summary) && hasExactCost(model) ? "known-cost" : "unknown-cost"}>{costIsLowerBound(summary) ? "≥ " : model.cost !== null && (!hasExactCost(summary) || !hasExactCost(model)) ? "≈ " : ""}{formatCost(model.cost, summary.currency)}</td>
+                <td className={hasExactCost(summary) && hasExactCost(model) ? "known-cost" : "unknown-cost"}>{displayedCost(summary, model)}</td>
               </tr>
             ))}
           </tbody>
