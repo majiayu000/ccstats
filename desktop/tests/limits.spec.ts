@@ -140,3 +140,57 @@ test("keeps weekly quota boundaries distinct from rounded forecasts", async ({ p
   await expect(page.getByText("105.0%", { exact: true })).toBeVisible();
   await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
 });
+
+test("expires weekly quota without losing monthly usage or reloading it automatically", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-09-01T02:00:00Z") });
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.codexQuotaOverview;
+    bridge.codexQuotaOverview = async () => {
+      window.__CCSTATS_TEST_CALLS__!.push("weekly-quota");
+      return read();
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByTestId("quota-remaining")).toHaveText("75.0%");
+  await page.getByRole("spinbutton", { name: "Monthly budget" }).fill("1000");
+  const reads = await page.evaluate(() => window.__CCSTATS_TEST_CALLS__!);
+  expect(reads.filter((name) => name === "weekly-quota")).toHaveLength(1);
+
+  await page.clock.fastForward(6 * 86_400_000 + 1_000);
+  await expect(page.getByText(/weekly quota snapshot expired/)).toBeVisible();
+  await expect(page.getByRole("progressbar", { name: "Codex weekly quota used" })).toHaveCount(0);
+  for (const key of ["quota-used", "quota-remaining", "quota-value"]) {
+    await expect(page.getByTestId(key)).toHaveCount(0);
+  }
+  await expect(page.getByTestId("budget-remaining")).toHaveText("$981.10");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(reads);
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByTestId("quota-remaining")).toHaveText("75.0%");
+  await expect(page.getByText(/weekly quota snapshot expired/)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__!.filter((name) => name === "weekly-quota"))).toHaveLength(2);
+});
+
+test("discards a weekly snapshot already expired when Limits first renders", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.codexQuotaOverview;
+    bridge.codexQuotaOverview = async () => {
+      const report = await read();
+      const now = Date.now();
+      report.quota.observed_at = new Date(now - 86_400_000).toISOString();
+      report.quota.resets_at = new Date(now - 1).toISOString();
+      return { ...report, value_estimate: null };
+    };
+  });
+  await page.getByRole("button", { name: "Limits" }).click();
+  await expect(page.getByText(/weekly quota snapshot expired/)).toBeVisible();
+  await expect(page.getByTestId("quota-remaining")).toHaveCount(0);
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+});

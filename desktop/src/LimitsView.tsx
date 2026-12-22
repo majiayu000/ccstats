@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { hasExactCost, type CodexQuotaOverview, type CostSummary } from "./bridge";
 import { formatCost } from "./format";
 import { AnalysisQualityNotice, costSummaryQuality } from "./shared";
@@ -18,6 +19,36 @@ function formatTimestamp(value: string | null) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
+function useExpiredQuota(resetsAt: string | undefined) {
+  const deadline = resetsAt ? Date.parse(resetsAt) : Number.NaN;
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return;
+    let timer: number | undefined;
+    const check = () => {
+      window.clearTimeout(timer);
+      const time = Date.now();
+      setNow(time);
+      if (time < deadline) {
+        timer = window.setTimeout(check, Math.min(deadline - time, 2_147_483_647));
+      }
+    };
+
+    // Recheck the wall clock when the webview returns from sleep.
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [deadline]);
+
+  return Number.isFinite(deadline) && now >= deadline;
+}
+
 export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onBudgetChange, onRetry }: {
   quota: CodexQuotaOverview | null;
   quotaError: string | null;
@@ -27,6 +58,7 @@ export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budg
   budget: string;
   onBudgetChange: (value: string) => void;
 }) {
+  const quotaExpired = useExpiredQuota(quota?.quota.resets_at);
   const limit = Number(budget);
   const validLimit = Number.isFinite(limit) && limit > 0;
   const spent = monthly?.cost ?? null;
@@ -52,7 +84,9 @@ export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budg
       <div className="limits-grid">
         <section className="work-pane limit-pane" aria-labelledby="quota-title">
           <header className="pane-heading"><div><h3 id="quota-title">Codex weekly quota</h3><p>Latest provider-reported weekly window.</p></div></header>
-          {quota ? (
+          {quota && quotaExpired ? (
+            <p className="inline-warning" role="status">This weekly quota snapshot expired at {formatTimestamp(quota.quota.resets_at)}. Refresh the ledger for a current reading.</p>
+          ) : quota ? (
             <>
               <div className={`usage-meter ${quota.quota.projected_pct_at_reset > 100 ? "meter-watch" : ""}`} role="progressbar" aria-label="Codex weekly quota used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, quota.quota.used_pct))}><i style={{ width: `${Math.min(100, Math.max(0, quota.quota.used_pct))}%` }} /></div>
               <dl className="limit-metrics">
