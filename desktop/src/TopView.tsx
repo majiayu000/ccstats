@@ -67,7 +67,7 @@ export function TopInsightsView({ overview, summary, history, projects, warnings
         )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
-      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={summary.currency} /></div>
+      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={projects?.currency ?? summary.currency} /></div>
     </section>
   );
 }

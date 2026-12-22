@@ -68,3 +68,25 @@ test("distinguishes unreadable, sparse and unrequested spike history", async ({ 
   await expect(comparison).toContainText("Choose one source");
   await expect(comparison).not.toContainText("Could not read");
 });
+
+test("uses the project scan currency without relabeling model costs in Top", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const report = await original(source, range);
+      report.currency = "EUR";
+      for (const project of report.projects) {
+        project.metrics.currency = "EUR";
+        for (const session of project.sessions) session.metrics.currency = "EUR";
+      }
+      return report;
+    };
+  });
+  await page.getByRole("button", { name: "This month" }).click();
+  await page.getByRole("button", { name: "Top" }).click();
+  await expect(page.getByRole("row", { name: /ccstats/ })).toContainText("€2.40");
+  await expect(page.getByRole("row", { name: /claude-sonnet-4-6/ })).toContainText("$7.42");
+});
