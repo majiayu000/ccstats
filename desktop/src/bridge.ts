@@ -245,6 +245,7 @@ export interface TurnToolBreakdown {
 export interface ConsumerInput {
   name: string;
   projectPath?: string;
+  reviewCost?: { amount: number; lowerBound: boolean };
   tokens: number;
   cost: number | null;
 }

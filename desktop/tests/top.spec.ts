@@ -256,3 +256,40 @@ test("Top distinguishes small paid shares from truly free projects", async ({ pa
   await page.getByRole("button", { name: "This week" }).click();
   await expect(cells).toHaveText(["100.0%", "0.0%"]);
 });
+
+test("keeps review amounts visible without using them for consumer rankings", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const result = await original(source, range);
+      const project = result.projects[0];
+      const small = {
+        ...project, project_path: "/work/small", project_name: "small",
+        metrics: {
+          ...project.metrics, cost: 4, cost_usd: 4,
+          tokens: { ...project.metrics.tokens, input_tokens: 0, total_tokens: 300 },
+        },
+      };
+      project.metrics.pricing_source = "fallback";
+      return { ...result, projects: [small, project] };
+    };
+  });
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const pane = (name: string) => page.locator(".consumer-pane").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const projects = pane("Projects");
+  await expect(projects.locator(".identity-cell")).toHaveText(["ccstats", "small"]);
+  await expect(projects.locator("td:nth-child(4)")).toHaveText(["80.0%", "20.0%"]);
+  await expect(projects.locator("td.unknown-cost")).toHaveText("≈ $2.40");
+  await expect(projects.locator("td.known-cost")).toHaveText("$4.00");
+  await expect(pane("Models").locator("td.unknown-cost")).toHaveText("Unknown");
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(pane("Models").locator("td.unknown-cost")).toHaveText("≥ $7.42");
+  await page.getByLabel("Usage source").selectOption("all");
+  await expect(pane("Sources").locator("td.unknown-cost")).toHaveText("≥ $7.42");
+  await page.getByRole("button", { name: "This month" }).click();
+  await expect(pane("Sources").locator("td.known-cost")).toHaveText("$18.90");
+});
