@@ -220,3 +220,39 @@ test("keeps an unavailable readiness count distinct from zero until diagnostics 
   await expect(summary).toHaveText("2 registered · 1 ready");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+for (const view of ["Projects", "History"]) {
+  test(`${view} keeps undated scan errors separate from the selected period`, async ({ page }) => {
+    await injectBridge(page);
+    await page.goto("/");
+    await page.evaluate(() => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const history = bridge.usageHistory;
+      const projects = bridge.projectDrilldown;
+      bridge.usageHistory = async (source, range) => {
+        const data = await history(source, range);
+        data.quality.parse_error_entries = 1;
+        if (range === "this_week") { data.points = []; data.quality.valid_entries = 0; }
+        return data;
+      };
+      bridge.projectDrilldown = async (source, range) => {
+        const data = await projects(source, range);
+        data.quality.parse_error_entries = 1;
+        if (range === "this_week") { data.projects = []; data.quality.valid_entries = 0; }
+        return data;
+      };
+    });
+
+    await page.getByRole("button", { name: view, exact: true }).click();
+    const notice = page.locator(".quality-notice");
+    await expect(notice).toHaveAttribute("role", "status");
+    await expect(notice).toContainText("Scan errors: 1");
+    await expect(notice).toContainText("These errors cannot be assigned to a specific period.");
+    await expect(page.locator(".workspace-content tbody tr").first()).toBeVisible();
+    await page.getByRole("button", { name: "This week", exact: true }).click();
+    await expect(notice).toHaveAttribute("role", "alert");
+    await expect(notice).toContainText("No valid records returned for this period.");
+    await expect(notice).toContainText("These errors cannot be assigned to a specific period.");
+    await expect(page.locator(".workspace-content tbody tr")).toHaveCount(0);
+  });
+}
