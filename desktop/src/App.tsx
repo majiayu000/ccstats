@@ -129,7 +129,10 @@ export default function App() {
         setOverview(nextOverview.value);
         setInsightHistory(nextHistory.status === "fulfilled" ? nextHistory.value : null);
         setInsightProjects(nextProjects.status === "fulfilled" ? nextProjects.value : null);
-        setInsightWarnings([nextHistory, nextProjects].flatMap((result) => result.status === "rejected" ? [errorMessage(result.reason)] : []));
+        const warnings: string[] = [];
+        if (nextHistory.status === "rejected") warnings.push(`Usage history unavailable: ${errorMessage(nextHistory.reason)}`);
+        if (nextProjects.status === "rejected") warnings.push(`Project ranking unavailable: ${errorMessage(nextProjects.reason)}`);
+        setInsightWarnings(warnings);
       } else if (nextView === "projects") {
         const descriptor = sources.find((item) => item.name === source);
         const next = source === "all" || descriptor?.has_projects === false

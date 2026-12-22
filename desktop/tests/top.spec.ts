@@ -90,3 +90,36 @@ test("uses the project scan currency without relabeling model costs in Top", asy
   await expect(page.getByRole("row", { name: /ccstats/ })).toContainText("€2.40");
   await expect(page.getByRole("row", { name: /claude-sonnet-4-6/ })).toContainText("$7.42");
 });
+
+test("identifies each failed Top read even with identical errors and clears them on recovery", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const history = bridge.usageHistory;
+    const projects = bridge.projectDrilldown;
+    let historyReads = 0;
+    let projectReads = 0;
+    bridge.usageHistory = async (source, range) => {
+      if (++historyReads === 1) throw new Error("Ledger busy");
+      return history(source, range);
+    };
+    bridge.projectDrilldown = async (source, range) => {
+      if (++projectReads <= 2) throw new Error("Ledger busy");
+      return projects(source, range);
+    };
+  });
+
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const warnings = page.locator(".top-workbench > .inline-warning");
+  await expect(warnings).toHaveText(["Usage history unavailable: Ledger busy", "Project ranking unavailable: Ledger busy"]);
+  await expect(page.getByRole("cell", { name: "claude-sonnet-4-6" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByText("Usage spike detected")).toBeVisible();
+  await expect(warnings).toHaveText(["Project ranking unavailable: Ledger busy"]);
+
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
+  await expect(warnings).toHaveCount(0);
+});
