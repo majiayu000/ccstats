@@ -2,11 +2,24 @@ import { detectUsageAnomaly, hasExactCost, rankConsumers, type CostSummary, type
 import { formatCost, formatTokens } from "./format";
 import { AnalysisQualityNotice, costSummaryQuality, projectLabel } from "./shared";
 
-function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedConsumer[]; currency: string }) {
+function rankTable(input: Parameters<typeof rankConsumers>[0]) {
+  return { rows: rankConsumers(input), totalRows: input.length };
+}
+
+function consumerShareLabel(share: number) {
+  const value = share.toFixed(1);
+  if (share > 0 && value === "0.0") return "<0.1";
+  if (share < 100 && value === "100.0") return ">99.9";
+  return value;
+}
+
+function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }: { title: string; rows: RankedConsumer[]; totalRows: number; currency: string; incomplete?: boolean }) {
   if (rows.length === 0) return null;
   return (
     <section className="work-pane table-pane consumer-pane">
-      <header className="pane-heading"><div><h3>{title}</h3><p>Share uses {rows[0].share_basis} across this complete ranking.</p></div></header>
+      <header className="pane-heading"><div><h3>{title}</h3><p>{rows.length < totalRows
+        ? `Showing ${formatTokens(rows.length)} of ${formatTokens(totalRows)}. Shares use ${rows[0].share_basis} across ${incomplete ? "available project data" : "all ranked rows"}.`
+        : `Share uses ${rows[0].share_basis} across ${incomplete ? "available project data" : "this complete ranking"}.`}</p></div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
         <tbody>
@@ -15,7 +28,7 @@ function ConsumerTable({ title, rows, currency }: { title: string; rows: RankedC
               <td>{row.rank}</td>
               <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
               <td>{formatTokens(row.tokens)}</td>
-              <td>{row.share.toFixed(1)}%</td>
+              <td>{consumerShareLabel(row.share)}%</td>
               <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{formatCost(row.cost, currency)}</td>
             </tr>
           ))}
@@ -36,17 +49,21 @@ function formatAnomalyChange(change: number | null) {
 }
 
 export function TopInsightsView({ overview, summary, history, projects, warnings }: { overview: UsageOverview; summary: CostSummary; history: UsageHistory | null; projects: ProjectDrilldownSummary | null; warnings: string[] }) {
-  const models = rankConsumers(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, cost: hasExactCost(summary) && hasExactCost(model) ? model.cost : null })));
-  const sources = rankConsumers(overview.source_overviews?.flatMap((source) => {
+  const models = rankTable(summary.models.map((model) => ({ name: model.model, tokens: model.tokens.total_tokens, cost: hasExactCost(summary) && hasExactCost(model) ? model.cost : null })));
+  const sources = rankTable(overview.source_overviews?.flatMap((source) => {
     const row = source.summaries.find((candidate) => candidate.range === summary.range);
     return row ? [{ name: source.display_name, tokens: row.tokens.total_tokens, cost: hasExactCost(row) ? row.cost : null }] : [];
   }) ?? []);
-  const projectRows = rankConsumers(projects?.projects.map((project) => ({
+  const projectRows = rankTable(projects?.projects.map((project) => ({
     name: project.project_name,
     projectPath: project.project_path,
     tokens: project.metrics.tokens.total_tokens,
     cost: hasExactCost(project.metrics) ? project.metrics.cost : null,
   })) ?? []);
+  const projectErrors = projects?.quality.parse_error_entries ?? 0;
+  const projectWarning = projectErrors > 0
+    ? `Project scan: ${formatTokens(projectErrors)} malformed ${projectErrors === 1 ? "record" : "records"}. ${projectRows.rows.length ? "Project ranking may be incomplete." : "No project rows returned; usage is uncertain."}`
+    : null;
   const anomaly = detectUsageAnomaly(history);
   return (
     <section className="top-workbench" aria-labelledby="top-title">
@@ -77,7 +94,8 @@ export function TopInsightsView({ overview, summary, history, projects, warnings
         )}
       </aside>
       {warnings.map((warning) => <p className="inline-warning" key={warning}>{warning}</p>)}
-      <div className="consumer-grid"><ConsumerTable title="Models" rows={models} currency={summary.currency} /><ConsumerTable title="Sources" rows={sources} currency={summary.currency} /><ConsumerTable title="Projects" rows={projectRows} currency={projects?.currency ?? summary.currency} /></div>
+      {projectWarning && <p className="inline-warning" role={projectRows.rows.length ? "status" : "alert"}>{projectWarning}</p>}
+      <div className="consumer-grid"><ConsumerTable title="Models" {...models} currency={summary.currency} /><ConsumerTable title="Sources" {...sources} currency={summary.currency} /><ConsumerTable title="Projects" {...projectRows} incomplete={projectWarning !== null} currency={projects?.currency ?? summary.currency} /></div>
     </section>
   );
 }
