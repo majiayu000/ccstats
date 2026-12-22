@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Keep Codex weekly quota and usage estimates available when a session file contains records whose payload is not an object.
+
 ## [0.12.0] - 2026-11-05
 
 ### Added
