@@ -63,6 +63,7 @@ function workspaceScope(view: AnalyticsView, source: string, range: string) {
 
 export default function App() {
   const bridge = useMemo(() => desktopBridge(), []);
+  const sourceSelect = useRef<HTMLSelectElement>(null);
   const requestId = useRef(0);
   const [sources, setSources] = useState<SourceDescriptor[]>([]);
   const [selectedSource, setSelectedSource] = useState("");
@@ -282,7 +283,7 @@ export default function App() {
         <div className="sidebar-source">
           <label htmlFor="source-select">Usage source</label>
           <div>
-            <select id="source-select" value={selectedSource} onChange={(event) => changeSource(event.target.value)} disabled={loading || sources.length === 0}>
+            <select id="source-select" ref={sourceSelect} value={selectedSource} onChange={(event) => changeSource(event.target.value)} disabled={loading || sources.length === 0}>
               {sources.map((source) => <option key={source.name} value={source.name}>{source.display_name}</option>)}
             </select>
             <span aria-hidden="true">⌄</span>
@@ -341,7 +342,7 @@ export default function App() {
               ? <section className="state-pane empty-state"><span aria-hidden="true">↳</span><div><h2>Choose one source</h2><p>Choose a concrete source to inspect and export daily history.</p></div></section>
               : history ? <HistoryView data={history} exporting={exporting} exportError={exportError} onExport={(format) => void exportHistory(format)} /> : null
           ) : summary && overview ? (
-            <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} /></div>
+            <div data-testid="overview-content"><OverviewView overview={overview} summary={summary} sourceDescriptor={sourceDescriptor} range={selectedRange} onNavigate={(nextView) => void loadView(nextView, selectedSource, selectedRange)} onChooseSource={() => sourceSelect.current?.focus()} /></div>
           ) : null}
         </main>
         <footer className="workspace-footer"><span><span className="footer-mark">cc.</span> A clearer picture of your AI usage.</span><span>{workspaceScope(view, selectedSourceLabel, selectedRangeLabel)}</span></footer>

@@ -128,13 +128,15 @@ function SourceTable({ overview, range }: { overview: UsageOverview; range: Usag
   );
 }
 
-export function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate }: {
+export function OverviewView({ overview, summary, sourceDescriptor, range, onNavigate, onChooseSource }: {
   overview: UsageOverview;
   summary: CostSummary;
   sourceDescriptor: SourceDescriptor | null;
   range: UsageRange;
   onNavigate: (view: AnalyticsView) => void;
+  onChooseSource: () => void;
 }) {
+  const allSources = overview.source_name === "all";
   const models = [...summary.models].sort((a, b) => b.tokens.total_tokens - a.tokens.total_tokens);
   const modelTokens = models.reduce((sum, model) => sum + model.tokens.total_tokens, 0);
   const leadingShare = modelTokens > 0 && models[0] ? models[0].tokens.total_tokens / modelTokens * 100 : 0;
@@ -162,7 +164,24 @@ export function OverviewView({ overview, summary, sourceDescriptor, range, onNav
       <div className="quality-row"><QualityStatus summary={summary} /><button className="text-action" onClick={() => onNavigate("trust")}>Inspect pricing <Icon name="arrow" /></button></div>
       <SourceTable overview={overview} range={range} />
       <ModelTable summary={summary} />
-      <aside className="explore-banner"><div className="banner-icon"><Icon name="projects" /></div><div><strong>Follow the numbers back to the work.</strong><p>{sourceDescriptor?.has_projects ? "Explore the projects and sessions behind this usage." : "Inspect the recorded model turns behind this usage."}</p></div><button onClick={() => onNavigate(sourceDescriptor?.has_projects ? "projects" : "activity")}>{sourceDescriptor?.has_projects ? "Open explorer" : "View activity"}<Icon name="arrow" /></button></aside>
+      <aside className="explore-banner">
+        <div className="banner-icon"><Icon name="projects" /></div>
+        <div>
+          <strong>Follow the numbers back to the work.</strong>
+          <p>{allSources
+            ? "Choose one usage source to inspect its turns or available projects."
+            : sourceDescriptor?.has_projects
+              ? "Explore the projects and sessions behind this usage."
+              : "Inspect the recorded model turns behind this usage."}</p>
+        </div>
+        {allSources ? (
+          <button type="button" onClick={onChooseSource}>Choose source<Icon name="arrow" /></button>
+        ) : (
+          <button type="button" onClick={() => onNavigate(sourceDescriptor?.has_projects ? "projects" : "activity")}>
+            {sourceDescriptor?.has_projects ? "Open explorer" : "View activity"}<Icon name="arrow" />
+          </button>
+        )}
+      </aside>
     </>
   );
 }
