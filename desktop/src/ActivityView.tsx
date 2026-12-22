@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopBridge, TurnToolBreakdown, UsageRange } from "./bridge";
-import { errorMessage, formatTokens } from "./format";
-
-function toolCallShare(calls: number, total: number) {
-  if (total <= 0) return "—";
-  const percent = (calls / total * 100).toFixed(1);
-  if (calls > 0 && percent === "0.0") return "<0.1%";
-  if (calls < total && percent === "100.0") return ">99.9%";
-  return `${percent}%`;
-}
+import { errorMessage, formatTokens, percentLabel } from "./format";
 
 function localTimestamp(value: string) {
   const date = new Date(value);
@@ -107,7 +99,7 @@ export function ActivityView({ bridge, source, range }: {
             <ol className="tool-list">
               {data.tools.map((tool) => (
                 <li key={tool.name}>
-                  <div><strong>{tool.name}</strong><span>{formatTokens(tool.calls)} · {toolCallShare(tool.calls, data.tool_calls_total)}</span></div>
+                  <div><strong>{tool.name}</strong><span>{formatTokens(tool.calls)} · {data.tool_calls_total > 0 ? `${percentLabel(tool.calls / data.tool_calls_total * 100)}%` : "—"}</span></div>
                   <i><span style={{ width: `${tool.calls / maxCalls * 100}%` }} /></i>
                 </li>
               ))}
