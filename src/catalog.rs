@@ -1,6 +1,7 @@
 //! Public projections for graphical and SDK consumers.
 
 mod analysis;
+mod export;
 pub use analysis::{
     AnalysisFilter, AnalysisSummary, HourlyUsagePoint, UsageAnalysis,
     usage_analysis_cancellable_with_cli_config, usage_analysis_with_cli_config,
@@ -681,92 +682,6 @@ pub fn usage_history_with_cli_config(options: SummaryOptions) -> Result<UsageHis
     usage_history(&apply_cli_config(options)?)
 }
 
-fn validate_history_floats(history: &UsageHistory) -> Result<(), SdkError> {
-    let valid = history.points.iter().all(|point| {
-        point.cost.is_none_or(f64::is_finite)
-            && point.cost_usd.is_none_or(f64::is_finite)
-            && point.tokens.cache_hit_rate.is_none_or(f64::is_finite)
-    });
-    if valid {
-        Ok(())
-    } else {
-        Err(SdkError::Configuration(
-            "history contains non-finite values".to_string(),
-        ))
-    }
-}
-
-fn csv_cell(value: &str) -> String {
-    if value.contains([',', '"', '\r', '\n']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
-    }
-}
-
-impl UsageHistory {
-    /// Serializes this history as deterministic, pretty-printed JSON.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the history contains non-finite numeric values or
-    /// JSON serialization fails.
-    pub fn to_json(&self) -> Result<String, SdkError> {
-        validate_history_floats(self)?;
-        serde_json::to_string_pretty(self)
-            .map_err(|error| SdkError::Configuration(error.to_string()))
-    }
-
-    /// Serializes this history as deterministic RFC 4180-style CSV.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the history contains non-finite numeric values.
-    pub fn to_csv(&self) -> Result<String, SdkError> {
-        validate_history_floats(self)?;
-        let mut csv = String::from(
-            "date,currency,input_tokens,output_tokens,reasoning_tokens,cache_creation_tokens,cache_read_tokens,cache_hit_rate,total_tokens,records,cost,cost_usd,cost_status,cost_kind,pricing_source,cost_is_lower_bound,valid_entries,dedup_skipped_entries,parse_error_entries\r\n",
-        );
-        for point in &self.points {
-            let values = [
-                point.date.to_string(),
-                csv_cell(&point.currency),
-                point.tokens.input_tokens.to_string(),
-                point.tokens.output_tokens.to_string(),
-                point.tokens.reasoning_tokens.to_string(),
-                point.tokens.cache_creation_tokens.to_string(),
-                point.tokens.cache_read_tokens.to_string(),
-                point
-                    .tokens
-                    .cache_hit_rate
-                    .map_or_else(String::new, |value| value.to_string()),
-                point.tokens.total_tokens.to_string(),
-                point.records.to_string(),
-                point
-                    .cost
-                    .map_or_else(|| "unknown".to_string(), |value| value.to_string()),
-                point
-                    .cost_usd
-                    .map_or_else(|| "unknown".to_string(), |value| value.to_string()),
-                format!("{:?}", point.cost_status).to_ascii_lowercase(),
-                csv_cell(&point.cost_kind),
-                csv_cell(&point.pricing_source),
-                point
-                    .api_equivalent_cost_coverage
-                    .as_ref()
-                    .is_some_and(|coverage| coverage.cost_is_lower_bound)
-                    .to_string(),
-                self.quality.valid_entries.to_string(),
-                self.quality.dedup_skipped_entries.to_string(),
-                self.quality.parse_error_entries.to_string(),
-            ];
-            csv.push_str(&values.join(","));
-            csv.push_str("\r\n");
-        }
-        Ok(csv)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
@@ -849,40 +764,5 @@ mod tests {
                 .to_string()
                 .contains("does not support project drilldown")
         );
-    }
-
-    #[test]
-    fn history_exports_are_deterministic_and_preserve_unknown_cost() {
-        let history = UsageHistory {
-            source: UsageSource::Claude,
-            source_name: "claude".to_string(),
-            display_name: "Claude Code".to_string(),
-            range: crate::sdk::UsageRange::ThisMonth,
-            as_of_date: jiff::civil::Date::new(2026, 9, 2).unwrap(),
-            currency: "USD".to_string(),
-            points: vec![DailyUsagePoint {
-                date: jiff::civil::Date::new(2026, 9, 1).unwrap(),
-                currency: "USD".to_string(),
-                tokens: crate::sdk::TokenBreakdown::default(),
-                records: 2,
-                cost: None,
-                cost_usd: None,
-                cost_status: HistoryCostStatus::Unknown,
-                cost_kind: "unknown".to_string(),
-                pricing_source: "unknown".to_string(),
-                api_equivalent_cost_coverage: None,
-            }],
-            quality: AnalyticsQuality {
-                valid_entries: 2,
-                dedup_skipped_entries: 1,
-                parse_error_entries: 0,
-            },
-        };
-
-        assert_eq!(history.to_json().unwrap(), history.to_json().unwrap());
-        let csv = history.to_csv().unwrap();
-        assert!(csv.contains("cost_status"));
-        assert!(csv.contains(",unknown,unknown,"));
-        assert!(csv.ends_with("\r\n"));
     }
 }

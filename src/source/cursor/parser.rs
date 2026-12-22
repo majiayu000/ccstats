@@ -176,6 +176,7 @@ fn entry_from_event(event: &Value, ordinal: usize, timezone: Timezone) -> Option
         &[&["conversationId"], &["generationUUID"], &["generationId"]],
     )
     .unwrap_or_else(|| UNKNOWN.to_string());
+    // A provider ID like "0" is distinct from an unidentified event at position 0.
     let message_id = first_string(
         event,
         &[
@@ -186,7 +187,7 @@ fn entry_from_event(event: &Value, ordinal: usize, timezone: Timezone) -> Option
             &["generationId"],
         ],
     )
-    .map_or_else(|| format!("event:{ordinal}"), |id| format!("event:{id}"));
+    .map_or_else(|| format!("ordinal:{ordinal}"), |id| format!("event:{id}"));
 
     Some(RawEntry {
         agent_version: None,

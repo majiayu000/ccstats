@@ -225,8 +225,8 @@ td small { display: block; font-size: 11px; }
 .export-actions { display: flex; gap: 8px; }
 .export-actions button { font-size: 12px; }
 .history-chart { padding: 20px 25px 22px; overflow-x: auto; }
-.chart-plot { height: 235px; padding-top: 28px; display: flex; align-items: flex-end; gap: 8px; border-bottom: 1px solid #d8ddce; background: repeating-linear-gradient(to top, transparent 0, transparent 50px, #e9ece2 50px, #e9ece2 51px); }
-.chart-slot { position: relative; flex: 1; height: 100%; display: flex; align-items: center; justify-content: flex-end; flex-direction: column; min-width: 0; }
+.chart-plot { height: 235px; padding-top: 28px; display: grid; grid-template-rows: minmax(0, 1fr); align-items: end; gap: 8px; border-bottom: 1px solid #d8ddce; background: repeating-linear-gradient(to top, transparent 0, transparent 50px, #e9ece2 50px, #e9ece2 51px); }
+.chart-slot { position: relative; height: 100%; display: flex; align-items: center; justify-content: flex-end; flex-direction: column; min-width: 0; }
 .chart-slot i { flex-shrink: 0; display: block; width: 70%; max-width: 65px; background: #8b9a79; border-radius: 4px 4px 0 0; transition: background .2s; }
 .chart-slot:hover i { background: #bd684a; }
 .chart-slot small { position: absolute; top: calc(100% + 10px); font-size: 11px; font-family: var(--mono); }

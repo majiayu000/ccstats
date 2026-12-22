@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopBridge, TurnToolBreakdown, UsageRange } from "./bridge";
-import { errorMessage, formatTokens } from "./format";
+import { errorMessage, formatTokens, percentLabel } from "./format";
 
 function localTimestamp(value: string) {
   const date = new Date(value);
@@ -56,37 +56,50 @@ export function ActivityView({ bridge, source, range }: {
   }
   if (!data) return null;
 
-  const qualityWarning = data.quality.dedup_skipped_entries > 0 || data.quality.parse_error_entries > 0;
+  const scanErrors = data.quality.parse_error_entries;
+  const noParsedTurns = scanErrors > 0 && data.total_turns === 0;
+  const qualityWarning = data.quality.dedup_skipped_entries > 0 || scanErrors > 0;
+  const turnCoverage = data.turns.length < data.total_turns
+    ? `Latest ${data.turns.length} shown`
+    : scanErrors > 0 ? "Scan incomplete" : "Complete window";
   const maxCalls = Math.max(data.tools[0]?.calls ?? 0, 1);
+  const shownModelCalls = data.turns.reduce((sum, turn) => sum + turn.model_call_count, 0);
 
   return (
     <section className="activity-workbench" aria-labelledby="activity-title">
       <header className="work-pane activity-heading">
         <div>
           <h2 id="activity-title">Turn and tool evidence</h2>
-          <p>One turn is one deduplicated usage-bearing model response.</p>
+          <p>A turn is one usage record. It can represent multiple model calls.</p>
         </div>
         <button type="button" className="refresh-button" onClick={() => void load()}>↻ Refresh activity</button>
       </header>
 
       <dl className="activity-summary">
-        <div><dt>Model turns</dt><dd data-testid="activity-turn-count">{formatTokens(data.total_turns)}</dd><small>{data.turns.length < data.total_turns ? `Latest ${data.turns.length} shown` : "Complete window"}</small></div>
+        <div><dt>Model turns</dt><dd data-testid="activity-turn-count">{noParsedTurns ? "—" : formatTokens(data.total_turns)}</dd><small>{turnCoverage}</small></div>
         <div><dt>Tool calls</dt><dd data-testid="activity-tool-count">{data.tool_calls_supported ? formatTokens(data.tool_calls_total) : "—"}</dd><small>{data.tool_calls_supported ? `${data.tools.length} tools observed` : "Not reported by source"}</small></div>
-        <div><dt>Data quality</dt><dd className={qualityWarning ? "unknown-cost" : "known-cost"}>{qualityWarning ? "Review" : "Clean"}</dd><small>{formatTokens(data.quality.parse_error_entries)} malformed · {formatTokens(data.quality.dedup_skipped_entries)} deduped</small></div>
+        <div><dt>Data quality</dt><dd className={qualityWarning ? "unknown-cost" : "known-cost"}>{qualityWarning ? "Review" : "Clean"}</dd><small>Scan errors: {formatTokens(scanErrors)} · {formatTokens(data.quality.dedup_skipped_entries)} deduped</small></div>
       </dl>
+
+      {scanErrors > 0 ? (
+        <aside className={noParsedTurns ? "quality-notice quality-notice-error" : "quality-notice"} role={noParsedTurns ? "alert" : "status"}>
+          <strong>{noParsedTurns ? "No model turns returned for this period." : "Turn counts may be incomplete."}</strong>
+          <span>Scan errors have no dates, so they may fall outside this period. Tool calls are read separately.</span>
+        </aside>
+      ) : null}
 
       <div className="activity-grid">
         <section className="work-pane tool-evidence" aria-labelledby="tools-title">
           <header className="pane-heading"><div><h2 id="tools-title">Tool calls</h2><p>Call frequency only; no token cost is assigned to tools.</p></div><span>{data.tool_calls_supported ? `${data.tool_calls_total} total` : "Unsupported"}</span></header>
           {!data.tool_calls_supported ? (
-            <div className="evidence-note"><strong>This source does not expose tool-call records.</strong><p>Turn tokens remain available below. ccstats will not infer tools from transcript text.</p></div>
+            <div className="evidence-note"><strong>This source does not expose tool-call records.</strong><p>{data.turns.length > 0 ? "Turn tokens remain available below. " : ""}ccstats will not infer tools from transcript text.</p></div>
           ) : data.tools.length === 0 ? (
             <div className="evidence-note"><strong>No tool calls in this window.</strong><p>Choose a wider period if you expected tool activity.</p></div>
           ) : (
             <ol className="tool-list">
               {data.tools.map((tool) => (
                 <li key={tool.name}>
-                  <div><strong>{tool.name}</strong><span>{formatTokens(tool.calls)} · {((tool.calls / data.tool_calls_total) * 100).toFixed(1)}%</span></div>
+                  <div><strong>{tool.name}</strong><span>{formatTokens(tool.calls)} · {data.tool_calls_total > 0 ? `${percentLabel(tool.calls / data.tool_calls_total * 100)}%` : "—"}</span></div>
                   <i><span style={{ width: `${tool.calls / maxCalls * 100}%` }} /></i>
                 </li>
               ))}
@@ -97,17 +110,26 @@ export function ActivityView({ bridge, source, range }: {
         <aside className="work-pane evidence-method" aria-label="Evidence method">
           <header className="pane-heading"><div><h2>Method</h2><p>What this page can prove.</p></div></header>
           <dl>
-            <div><dt>Turn identity</dt><dd>Session + message ID</dd></div>
+            <div><dt>Turn identity</dt><dd>Source-specific; message IDs are optional</dd></div>
             <div><dt>Streaming</dt><dd>Completed entry wins</dd></div>
-            <div><dt>Tool identity</dt><dd>Session + message + tool-use ID</dd></div>
+            <div><dt>Tool matching</dt><dd>{data.tool_calls_supported
+              ? "Repeated session key + message ID + tool-use ID combinations count once. Without a full identity, each record counts."
+              : "Not applicable: this source does not report tool calls."}</dd></div>
             <div><dt>Attribution limit</dt><dd>Tool tokens remain unknown</dd></div>
           </dl>
         </aside>
       </div>
 
       <section className="work-pane table-pane turn-table" aria-labelledby="turns-title">
-        <header className="pane-heading"><div><h2 id="turns-title">Recent model turns</h2><p>Newest first, capped at 100 rows.</p></div><span>{data.turns.length} shown</span></header>
-        {data.turns.length === 0 ? (
+        <header className="pane-heading">
+          <div>
+            <h2 id="turns-title">Recent model turns</h2>
+            <p>Newest first, capped at 100 rows.</p>
+            {data.turns.length > 0 && <p data-testid="activity-shown-model-calls">Model calls in shown rows: {formatTokens(shownModelCalls)}</p>}
+          </div>
+          <span>{data.turns.length} shown</span>
+        </header>
+        {noParsedTurns ? null : data.turns.length === 0 ? (
           <div className="evidence-note"><strong>No usage-bearing turns in this window.</strong><p>Run the source once or choose a wider period.</p></div>
         ) : (
           <div className="table-scroll">

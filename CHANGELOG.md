@@ -4,8 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- History CSV appends `cache_creation_1h_tokens` and `reported_total_adjustment`, so the exported token columns reconcile with `total_tokens`. The existing columns keep their order.
+
 ### Fixed
 - Keep Codex weekly quota and usage estimates available when a session file contains records whose payload is not an object.
+- Count a Cursor event whose provider ID is a small number separately from events without an ID.
+- Desktop Live: offer Pause and a guarded retry before the first snapshot, keep the last warning during a manual retry, and do not record a drop to zero when the scan reported errors.
+- Desktop Turns & tools: separate incomplete scans from empty activity, count model calls in grouped rows, and stop rounding partial tool shares to 0% or 100%.
+- Desktop Top consumers: show estimated and lower-bound amounts with their marks, rank by tokens when every cost is zero, state how many rows are shown, label project costs in their own currency, and name each failed or incomplete read.
+- Desktop Overview and Cost evidence: use the same `≈` and `≥` marks, stop rounding partial model shares to 0% or 100%, show unknown source readiness as unknown, and match the footer to the open view. All Sources now leads to the source picker instead of an empty activity page.
+- Desktop Limits: hide weekly quota figures once their window has reset, keep near-limit percentages from rounding onto a limit, accept budgets in cents from 0.01, and keep typed budgets separate by currency.
+- Desktop History and Projects: keep calendar spacing for days without records and stop assigning undated scan errors to the selected period.
+- Desktop Machines: show missing snapshots as unavailable instead of zero, refresh the sidebar readiness after a capture, and keep the saved snapshot when a source returns only scan errors.
 
 ## [0.13.0] - 2026-12-19
 

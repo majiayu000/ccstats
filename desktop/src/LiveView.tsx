@@ -11,6 +11,10 @@ import {
 } from "./bridge";
 import { errorMessage, formatCost, formatTokens } from "./format";
 
+function hasNoUsage(summary: CostSummary) {
+  return summary.valid_entries === 0 && summary.tokens.total_tokens === 0;
+}
+
 export function useLiveUsage(
   bridge: DesktopBridge,
   sources: SourceDescriptor[],
@@ -26,6 +30,8 @@ export function useLiveUsage(
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
+  // The snapshot on screen: its scope and token total, or null before the first good read.
+  const lastToday = useRef<{ scope: string; tokens: number } | null>(null);
 
   const refresh = useCallback(async (resetBaseline = false, poll?: { active: boolean }) => {
     if (!selectedSource || (!resetBaseline && refreshingRef.current)) return;
@@ -33,12 +39,14 @@ export function useLiveUsage(
     const isCurrent = () => request === requestId.current && poll?.active !== false;
     refreshingRef.current = true;
     setRefreshing(true);
-    if (!poll) setError(null);
     if (resetBaseline) {
+      lastToday.current = null;
       setOverview(null);
       setStart(null);
       setUpdatedAt(null);
     }
+    // A manual retry keeps the warning while an earlier snapshot is still on screen.
+    if (!poll && !lastToday.current) setError(null);
     try {
       const findings = selectedSource === "all" ? await bridge.sourceDiagnostics() : [];
       // Check the request and polling lifetime before publishing readiness or starting a scan.
@@ -49,14 +57,22 @@ export function useLiveUsage(
       const next = selectedSource === "all" ? aggregateUsageOverviews(await bridge.usageOverviews(names)) : await bridge.usageOverview(selectedSource);
       const today = next.summaries.find((summary) => summary.range === "today");
       if (!today) throw new Error("Today is missing from the usage response.");
+      // A scan's day follows the ledger timezone. Never subtract across days,
+      // currencies, or a change in which ledgers contribute to All Sources.
+      const scope = JSON.stringify([selectedSource, [...names].sort(), today.since, today.until, today.currency]);
+      // Failed reads can resolve as an empty summary, but scan errors carry no date:
+      // one old malformed record must not block Live on a quiet day. Reject the zero
+      // only when every period is empty or it contradicts this day's last snapshot.
+      const contradictsSnapshot = lastToday.current?.scope === scope && lastToday.current.tokens > 0;
+      if (today.parse_error_entries > 0 && hasNoUsage(today) && (contradictsSnapshot || next.summaries.every(hasNoUsage))) {
+        throw new Error(`Cannot confirm today's usage: no valid entries today. Combined scan errors: ${formatTokens(today.parse_error_entries)}. Their dates are unknown.`);
+      }
       if (!isCurrent()) return;
       const now = new Date().toISOString();
       setError(null);
       setOverview(next);
       setUpdatedAt(now);
-      // A scan's day follows the ledger timezone. Never subtract across days,
-      // currencies, or a change in which ledgers contribute to All Sources.
-      const scope = JSON.stringify([selectedSource, [...names].sort(), today.since, today.until, today.currency]);
+      lastToday.current = { scope, tokens: today.tokens.total_tokens };
       setStart((previous) => !resetBaseline && previous?.scope === scope
         ? previous
         : { scope, summary: today, at: now });
@@ -109,9 +125,28 @@ export type LiveUsage = ReturnType<typeof useLiveUsage>;
 
 export function LiveView({ live }: { live: LiveUsage }) {
   if (!live.summary) {
-    return live.error
-      ? <section className="state-pane error-state" role="alert"><span aria-hidden="true">!</span><div><h2>Live monitoring could not start.</h2><p>{live.error}</p><button type="button" onClick={() => void live.refresh(true)}>Try again</button></div></section>
-      : <section className="loading-state" aria-live="polite"><div><i /><i /><i /></div><strong>Establishing live baseline…</strong><span>Scanning today’s local ledger</span></section>;
+    const monitoringControl = (
+      <button type="button" onClick={live.toggleMonitoring}>
+        {live.monitoring ? "Pause monitoring" : "Resume monitoring"}
+      </button>
+    );
+    return live.error ? (
+      <section className="state-pane error-state" role="alert">
+        <span aria-hidden="true">!</span>
+        <div>
+          <h2>Live baseline unavailable.</h2>
+          <p>{live.error}</p>
+          <p>{live.monitoring ? "Automatic retries every 15 seconds." : "Automatic retries paused."}</p>
+          <button type="button" disabled={live.refreshing} onClick={() => void live.refresh()}>Try again</button>{" "}
+          {monitoringControl}
+        </div>
+      </section>
+    ) : (
+      <section className="loading-state" aria-live="polite">
+        <div><i /><i /><i /></div><strong>Establishing live baseline…</strong><span>Scanning today’s local ledger</span>
+        {monitoringControl}
+      </section>
+    );
   }
 
   const tokenDelta = live.summary.tokens.total_tokens - (live.baseline?.tokens.total_tokens ?? live.summary.tokens.total_tokens);
