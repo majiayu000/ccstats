@@ -23,7 +23,7 @@ test("an unreadable turn scan preserves independent tools and recovers on refres
 
   await page.getByRole("button", { name: "Turns & tools" }).click();
   const activity = page.getByRole("region", { name: "Turn and tool evidence" });
-  await expect(activity.getByRole("alert")).toContainText("No model turns were recovered.");
+  await expect(activity.getByRole("alert")).toContainText("No model turns returned for this period.");
   await expect(activity.getByTestId("activity-turn-count")).toHaveText("—");
   await expect(activity.getByText("Scan errors: 5", { exact: false })).toBeVisible();
   await expect(activity.getByText("Complete window")).toHaveCount(0);

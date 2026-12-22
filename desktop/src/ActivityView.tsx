@@ -82,8 +82,8 @@ export function ActivityView({ bridge, source, range }: {
 
       {scanErrors > 0 ? (
         <aside className={noParsedTurns ? "quality-notice quality-notice-error" : "quality-notice"} role={noParsedTurns ? "alert" : "status"}>
-          <strong>{noParsedTurns ? "No model turns were recovered." : "Turn counts may be incomplete."}</strong>
-          <span>Check source access and log format, then refresh activity. Tool calls are read separately.</span>
+          <strong>{noParsedTurns ? "No model turns returned for this period." : "Turn counts may be incomplete."}</strong>
+          <span>Scan errors have no dates, so they may fall outside this period. Tool calls are read separately.</span>
         </aside>
       ) : null}
 
