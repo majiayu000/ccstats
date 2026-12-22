@@ -4,6 +4,7 @@
 //! Codex log format uses cumulative token counts that need delta computation.
 
 mod config;
+mod object_payload;
 mod parser;
 mod quota;
 mod quota_value;
