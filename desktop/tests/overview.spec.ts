@@ -143,3 +143,40 @@ test("shows each view's actual scope without resetting the chosen period", async
   await expect(page.getByRole("button", { name: "This month" })).toHaveAttribute("aria-pressed", "true");
   await expect(footer).toContainText("Claude Code · This month");
 });
+
+test("keeps model mix shares distinct from rounded limits and absent denominators", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const bars = page.locator(".model-bars strong");
+  const lead = page.locator(".model-insight > strong");
+  await expect(bars).toHaveText(["100.0%"]);
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverview;
+    bridge.usageOverview = async (source) => {
+      const result = await original(source);
+      for (const summary of result.summaries) {
+        const counts = { today: [1, 9_999], this_week: [4, 996], this_month: [0, 0] }[summary.range];
+        const tokens = (total: number) => ({
+          ...summary.tokens, input_tokens: total, output_tokens: 0, reasoning_tokens: 0,
+          cache_read_tokens: 0, cache_hit_rate: null, total_tokens: total,
+        });
+        summary.models = counts.map((total, index) => ({
+          ...summary.models[0], model: `model-${index}`, tokens: tokens(total),
+        }));
+        summary.tokens = tokens(counts[0] + counts[1]);
+      }
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(lead).toHaveText(">99%");
+  await expect(bars).toHaveText([">99.9%", "<0.1%"]);
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(lead).toHaveText(">99%");
+  await expect(bars).toHaveText(["99.6%", "0.4%"]);
+  await page.getByRole("button", { name: "This month" }).click();
+  await expect(lead).toHaveCount(0);
+  await expect(page.getByText("No model-attributed tokens in this period.")).toBeVisible();
+  await expect(bars).toHaveText(["—", "—"]);
+});
