@@ -14,6 +14,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::object_payload::object_or_none;
 use super::parser::codex_sessions_dir_candidate;
 use crate::quota::QuotaSample;
 
@@ -135,6 +136,7 @@ struct LogEntry<'a> {
     timestamp: Option<&'a str>,
     #[serde(rename = "type")]
     entry_type: Option<&'a str>,
+    #[serde(default, deserialize_with = "object_or_none")]
     payload: Option<EventPayload>,
 }
 

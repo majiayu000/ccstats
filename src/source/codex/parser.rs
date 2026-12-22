@@ -221,6 +221,7 @@ impl Projection {
 struct NativeHead {
     timestamp: Option<String>,
     kind: Option<String>,
+    object_payload: bool,
     payload_kind: Option<String>,
     role: Option<String>,
 }
@@ -275,6 +276,7 @@ impl<'de> serde::de::Visitor<'de> for Payload<'_> {
     }
 
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        self.0.object_payload = true;
         while let Some(key) = map.next_key::<&str>()? {
             match key {
                 "type" => self.0.payload_kind = Some(map.next_value()?),
@@ -315,6 +317,8 @@ struct ResponseClock {
     trigger_ms: Option<i64>,
     pending: Option<Pending>,
     previous_end_ms: Option<i64>,
+    /// Whether the current line is an `event_msg` without an object payload.
+    on_bare_event: bool,
 }
 
 impl ResponseClock {
@@ -351,6 +355,7 @@ impl ResponseClock {
 impl session_reader::LineObserver for ResponseClock {
     fn observe(&mut self, line: &[u8]) {
         let head = NativeHead::read(line);
+        self.on_bare_event = head.kind.as_deref() == Some("event_msg") && !head.object_payload;
         let Some(at) = head
             .timestamp
             .as_deref()
@@ -414,6 +419,12 @@ fn parse_mode(
     for result in reader.by_ref() {
         let event = match result {
             Ok(e) => e,
+            // An event without an object payload holds no usage. Invalid JSON
+            // still counts as an error.
+            Err(agent_sessions::StreamError::Line {
+                kind: agent_sessions::LineErrorKind::MissingField(_),
+                ..
+            }) if clock.borrow().on_bare_event => continue,
             Err(e) => {
                 out.errors += 1;
                 if debug {
