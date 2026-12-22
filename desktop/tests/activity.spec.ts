@@ -129,3 +129,30 @@ test("explains tool matching only for sources with tool records", async ({ page 
   await expect(method).not.toContainText("Not applicable:");
   await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
 });
+
+test("does not carry Activity results or failures into the next source or period", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.turnToolBreakdown;
+    bridge.turnToolBreakdown = async (source, range) => {
+      // This runs inside the committed scope's effect, before its loading update can mask stale UI.
+      if (document.querySelector(".workspace-content .activity-workbench, .workspace-content .error-state")) {
+        throw new Error("Previous activity still mounted when the next scan started");
+      }
+      if (source === "codex" && range === "this_week") throw new Error("Weekly scan failed");
+      return read(source, range);
+    };
+  });
+
+  await page.getByRole("button", { name: "Turns & tools" }).click();
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("5");
+  await page.getByLabel("Usage source").selectOption("codex");
+  await expect(page.getByTestId("activity-tool-count")).toHaveText("—");
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(page.getByRole("alert")).toContainText("Weekly scan failed");
+  await page.getByRole("button", { name: "Today", exact: true }).click();
+  await expect(page.getByTestId("activity-turn-count")).toHaveText("2");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});

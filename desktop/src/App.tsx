@@ -304,7 +304,7 @@ export default function App() {
           ) : view === "machines" ? (
             <MachinesView bridge={bridge} sources={sources} onDiagnostics={setDiagnostics} />
           ) : view === "activity" ? (
-            <ActivityView bridge={bridge} source={selectedSource} range={selectedRange} />
+            <ActivityView key={JSON.stringify([selectedSource, selectedRange])} bridge={bridge} source={selectedSource} range={selectedRange} />
           ) : view === "trust" ? (
             summary && overview ? <><AnalysisQualityNotice quality={costSummaryQuality(summary)} combinedScan /><CostTrustView overview={overview} summary={summary} range={selectedRange} /></> : null
           ) : view === "top" ? (
