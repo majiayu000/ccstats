@@ -100,3 +100,54 @@ test("distinguishes missing machine snapshots from measured zero and unknown cos
   await expect(page.getByRole("status")).toContainText("Stale ranges");
   await expect(page.getByRole("row", { name: /Remote laptop/ })).toBeVisible();
 });
+
+test("machine capture refreshes sidebar readiness even when no source remains", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Machines", exact: true }).click();
+  const capture = page.getByRole("button", { name: "Capture this machine" });
+  await expect(page.getByText("2 registered · 1 ready")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => (await discover()).map((row) => ({ ...row, status: "configured" as const }));
+  });
+  await capture.click();
+  await expect(page.getByTestId("machines-today")).toHaveText("2,480");
+  await expect(page.getByText("2 registered · 2 ready")).toBeVisible();
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => (await discover()).map((row) => ({ ...row, status: "missing" as const }));
+  });
+  await capture.click();
+  await expect(page.getByRole("alert")).toContainText("No registered sources are available to capture");
+  await expect(page.getByText("2 registered · 0 ready")).toBeVisible();
+  await expect(page.getByTestId("machines-today")).toHaveText("2,480");
+});
+
+test("late machine discovery cannot replace a newer Diagnostics result", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Machines", exact: true }).click();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => {
+      bridge.sourceDiagnostics = async () => (await discover()).map((row) => ({ ...row, status: "missing" as const }));
+      await new Promise<void>((resolve) => {
+        window.addEventListener("release-machine-discovery", () => resolve(), { once: true });
+      });
+      return discover();
+    };
+    window.__CCSTATS_TEST_CALLS__!.length = 0;
+  });
+  await page.getByRole("button", { name: "Capture this machine" }).click();
+  await page.getByRole("button", { name: "Diagnostics", exact: true }).click();
+  await expect(page.getByText("2 registered · 0 ready")).toBeVisible();
+  await page.evaluate(() => { window.dispatchEvent(new Event("release-machine-discovery")); });
+  await expect.poll(() => page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual(["claude"]);
+  await expect(page.getByText("2 registered · 0 ready")).toBeVisible();
+  await expect(page.getByText("2 missing", { exact: true })).toBeVisible();
+});
