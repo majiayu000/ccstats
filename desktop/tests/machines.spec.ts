@@ -151,3 +151,42 @@ test("late machine discovery cannot replace a newer Diagnostics result", async (
   await expect(page.getByText("2 registered · 0 ready")).toBeVisible();
   await expect(page.getByText("2 missing", { exact: true })).toBeVisible();
 });
+
+test("protects a saved machine snapshot when one source has only scan errors", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Machines", exact: true }).click();
+  const capture = page.getByRole("button", { name: "Capture this machine" });
+  const month = page.getByTestId("machines-month");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const diagnostics = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => (await diagnostics()).map((row) => ({ ...row, status: "detected" as const }));
+  });
+  await capture.click();
+  await expect(month).toHaveText("49,800");
+  const saved = await page.evaluate(() => window.__CCSTATS_TEST_BRIDGE__!.exportMachineBundle());
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    let attempts = 0;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      if (source !== "codex") return result;
+      const errors = ++attempts === 1 ? 3 : 0;
+      return { ...result, summaries: result.summaries.map((row) => ({
+        ...row, models: [], valid_entries: 0, parse_error_entries: errors,
+        cost: 0, cost_usd: 0, api_equivalent_cost_coverage: null,
+        tokens: { ...row.tokens, input_tokens: 0, output_tokens: 0, reasoning_tokens: 0,
+          cache_read_tokens: 0, cache_hit_rate: null, total_tokens: 0 },
+      })) };
+    };
+  });
+  await capture.click();
+  await expect(page.getByRole("alert")).toContainText("Snapshot not saved. OpenAI Codex");
+  await expect(month).toHaveText("49,800");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_BRIDGE__!.exportMachineBundle())).toBe(saved);
+  await capture.click();
+  await expect(month).toHaveText("24,900");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
