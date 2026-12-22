@@ -290,9 +290,6 @@ export async function injectBridge(page: Page, options: MockOptions = {}) {
       }),
       exportHistory: async (source, range, format) => {
         exportCalls.push(`${source}:${range}:${format}`);
-        if (format === "csv-details") {
-          return "date,total_tokens,cache_creation_1h_tokens,reported_total_adjustment\r\n2026-08-31,925,15,25\r\n";
-        }
         return format === "csv" ? "date,total_tokens\r\n2026-08-31,900\r\n" : "{\"points\":[]}";
       },
       machineRollup: async () => machineState,

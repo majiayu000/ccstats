@@ -45,12 +45,6 @@ usage backed by recorded, live, or fresh cached pricing with complete coverage
 as exact cost. Machine totals use canonical USD and evaluate Today, This week,
 and This month freshness independently using the configured CLI timezone.
 
-In History, **Export CSV** keeps the standard 19-column format. Choose
-**Export detailed CSV** to append `cache_creation_1h_tokens` and
-`reported_total_adjustment`. The 1-hour count is included in total cache
-writes; do not add it again. The signed provider adjustment is included
-in `total_tokens`.
-
 ## Local packaging
 
 ```bash
