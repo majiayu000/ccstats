@@ -1,16 +1,14 @@
 import { useEffect, useState } from "react";
 import { hasExactCost, type CodexQuotaOverview, type CostSummary } from "./bridge";
-import { formatCost } from "./format";
+import { formatCost, percentLabel } from "./format";
 import { AnalysisQualityNotice, costSummaryQuality } from "./shared";
 
 function formatPercent(value: number, projected = false) {
   const rounded = value.toFixed(1);
-  // Keep the provider's nonzero balance and forecast status visible at one decimal.
-  if (value > 0 && rounded === "0.0") return "<0.1%";
-  if (value < 100 && rounded === "100.0") return ">99.9%";
+  // Keep the forecast on the same side of the 90% and 100% status thresholds.
   if (projected && value > 100 && rounded === "100.0") return ">100.0%";
   if (projected && value < 90 && rounded === "90.0") return "<90.0%";
-  return `${rounded}%`;
+  return `${percentLabel(value)}%`;
 }
 
 function formatTimestamp(value: string | null) {

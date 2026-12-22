@@ -25,7 +25,7 @@ export function HistoryView({ data, exporting, exportError, onExport }: { data: 
       </header>
       {exportError ? <p className="inline-warning" role="alert">{exportError}</p> : null}
       <figure className="history-chart">
-          <div className="chart-plot" role="group" aria-label="Token history chart" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))`, minWidth: `${slots * 46}px` }}>
+        <div className="chart-plot" role="group" aria-label="Token history chart" style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))`, minWidth: `${slots * 46}px` }}>
           {data.points.map((point, index) => (
             <div className="chart-slot" key={point.date} style={{ gridColumn: calendarSlots ? days[index] - firstDay + 1 : index + 1, gridRow: 1 }} title={`${point.date}: ${formatTokens(point.tokens.total_tokens)} tokens`}>
               <span className="chart-value">{formatTokens(point.tokens.total_tokens)}</span>
