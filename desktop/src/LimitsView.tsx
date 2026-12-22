@@ -1,0 +1,90 @@
+import { hasExactCost, type CodexQuotaOverview, type CostSummary } from "./bridge";
+import { formatCost } from "./format";
+import { AnalysisQualityNotice, costSummaryQuality } from "./shared";
+
+function formatPercent(value: number) {
+  return `${value.toFixed(1)}%`;
+}
+
+function formatTimestamp(value: string | null) {
+  if (value === null) return "Not projected";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budget, onBudgetChange, onRetry }: {
+  quota: CodexQuotaOverview | null;
+  quotaError: string | null;
+  monthly: CostSummary | null;
+  monthlyError: string | null;
+  onRetry: () => void;
+  budget: string;
+  onBudgetChange: (value: string) => void;
+}) {
+  const limit = Number(budget);
+  const validLimit = Number.isFinite(limit) && limit > 0;
+  const spent = monthly?.cost ?? null;
+  const spentIsLowerBound = monthly?.api_equivalent_cost_coverage?.cost_is_lower_bound === true;
+  const spentIsExact = monthly !== null && hasExactCost(monthly);
+  const spentPrefix = spentIsLowerBound ? "≥ " : spent !== null && !spentIsExact ? "≈ " : "";
+  const [asOfYear, asOfMonth, daysElapsed] = monthly?.until?.split("-").map(Number) ?? [];
+  const daysInMonth = asOfYear && asOfMonth ? new Date(Date.UTC(asOfYear, asOfMonth, 0)).getUTCDate() : 0;
+  const projected = spent === null || !daysElapsed || !daysInMonth ? null : spent * daysInMonth / daysElapsed;
+  const remaining = spent === null || !validLimit || !spentIsExact ? null : limit - spent;
+  const budgetStatus = spentIsLowerBound ? "Lower bound" : spent !== null && !spentIsExact ? "Review" : spent === null || projected === null || !validLimit
+    ? "Unavailable"
+    : projected > limit
+      ? "Over budget"
+      : projected >= limit * 0.9 ? "Watch" : "On track";
+
+  return (
+    <section className="limits-workbench" aria-labelledby="limits-title">
+      {monthly ? <AnalysisQualityNotice quality={costSummaryQuality(monthly)} combinedScan /> : null}
+      <header className="work-pane pane-heading limits-heading">
+        <div><h2 id="limits-title">Quota and budget</h2><p>Provider quota stays separate from local cost forecasting.</p></div>
+      </header>
+      <div className="limits-grid">
+        <section className="work-pane limit-pane" aria-labelledby="quota-title">
+          <header className="pane-heading"><div><h3 id="quota-title">Codex weekly quota</h3><p>Latest provider-reported weekly window.</p></div></header>
+          {quota ? (
+            <>
+              <div className={`usage-meter ${quota.quota.projected_pct_at_reset > 100 ? "meter-watch" : ""}`} role="progressbar" aria-label="Codex weekly quota used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, quota.quota.used_pct))}><i style={{ width: `${Math.min(100, Math.max(0, quota.quota.used_pct))}%` }} /></div>
+              <dl className="limit-metrics">
+                <div><dt>Used</dt><dd data-testid="quota-used">{formatPercent(quota.quota.used_pct)}</dd></div>
+                <div><dt>Remaining</dt><dd data-testid="quota-remaining">{formatPercent(quota.quota.remaining_pct)}</dd></div>
+                <div><dt>Projected at reset</dt><dd>{formatPercent(quota.quota.projected_pct_at_reset)}</dd></div>
+                <div><dt>Status</dt><dd>{quota.quota.status.replaceAll("_", " ")}</dd></div>
+              </dl>
+              <dl className="limit-details">
+                <div><dt>Resets</dt><dd>{formatTimestamp(quota.quota.resets_at)}</dd></div>
+                <div><dt>Projected depletion</dt><dd>{formatTimestamp(quota.quota.estimated_depletion_at)}</dd></div>
+                <div><dt>API-equivalent weekly value</dt><dd data-testid="quota-value">{quota.value_estimate ? formatCost(quota.value_estimate.estimated_weekly_value_usd, "USD") : "Unavailable"}</dd></div>
+              </dl>
+              {quota.value_estimate_error ? <p className="inline-warning">{quota.value_estimate_error}</p> : null}
+            </>
+          ) : <p className="inline-warning">{quotaError ?? "Quota snapshot unavailable"}</p>}
+        </section>
+
+        <section className="work-pane limit-pane" aria-labelledby="budget-title">
+          <header className="pane-heading"><div><h3 id="budget-title">Monthly budget</h3><p>Forecast from confirmed month-to-date cost.</p></div></header>
+          {!monthly ? (
+            <div className="inline-warning">
+              <p role="alert">{monthlyError === null ? "This month is missing from the usage response." : `Monthly usage unavailable: ${monthlyError}`}</p>
+              <button type="button" onClick={onRetry}>Try again</button>
+            </div>
+          ) : null}
+          <label className="budget-input">Monthly budget<input aria-label="Monthly budget" type="number" min="0.01" step="1" value={budget} onChange={(event) => onBudgetChange(event.target.value)} /></label>
+          {!validLimit ? <p className="inline-warning">Enter a positive monthly budget.</p> : null}
+          {validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
+          <dl className="limit-metrics">
+            <div><dt>Spent</dt><dd data-testid="budget-spent">{spentPrefix}{formatCost(spent, monthly?.currency ?? "USD")}</dd></div>
+            <div><dt>Remaining</dt><dd data-testid="budget-remaining">{formatCost(remaining, monthly?.currency ?? "USD")}</dd></div>
+            <div><dt>Month-end forecast</dt><dd>{spentPrefix}{formatCost(projected, monthly?.currency ?? "USD")}</dd></div>
+            <div><dt>Status</dt><dd>{budgetStatus}</dd></div>
+          </dl>
+          <p className="limit-note">{daysElapsed && daysInMonth ? `${daysElapsed} of ${daysInMonth} days elapsed. ` : null}Unknown costs remain unknown.</p>
+        </section>
+      </div>
+    </section>
+  );
+}
