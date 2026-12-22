@@ -76,7 +76,7 @@ export default function App() {
   const [quotaOverview, setQuotaOverview] = useState<CodexQuotaOverview | null>(null);
   const [quotaError, setQuotaError] = useState<string | null>(null);
   const [monthlyError, setMonthlyError] = useState<string | null>(null);
-  const [monthlyBudget, setMonthlyBudget] = useState("100");
+  const [monthlyBudgets, setMonthlyBudgets] = useState(() => new Map<string, string>());
   const [insightHistory, setInsightHistory] = useState<UsageHistory | null>(null);
   const [insightProjects, setInsightProjects] = useState<ProjectDrilldownSummary | null>(null);
   const [insightWarnings, setInsightWarnings] = useState<string[]>([]);
@@ -217,6 +217,15 @@ export default function App() {
 
   const summary = overview?.summaries.find((item) => item.range === selectedRange) ?? null;
   const monthlySummary = overview?.summaries.find((item) => item.range === "this_month") ?? null;
+  // A refreshed ledger can use a different CLI currency. Never reinterpret a typed amount.
+  const budgetCurrency = monthlySummary?.currency;
+  const monthlyBudget = budgetCurrency
+    ? monthlyBudgets.get(budgetCurrency) ?? (monthlyBudgets.size === 0 ? "100" : "")
+    : "";
+  function setMonthlyBudget(value: string) {
+    if (!budgetCurrency) return;
+    setMonthlyBudgets((current) => new Map(current).set(budgetCurrency, value));
+  }
   const sourceDescriptor = sources.find((source) => source.name === selectedSource) ?? null;
   const projectsUnsupported = view === "projects" && selectedSource !== "all" && sourceDescriptor?.has_projects === false;
   const selectedRangeLabel = RANGE_OPTIONS.find((range) => range.value === selectedRange)?.label ?? "";
