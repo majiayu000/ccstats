@@ -349,3 +349,29 @@ fn responses_run_from_their_trigger_to_their_last_generated_item() {
         ]
     );
 }
+
+#[test]
+fn events_without_object_payloads_are_skipped_but_invalid_json_is_not() {
+    let usage = r#"{"timestamp":"2026-08-21T09:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105},"last_token_usage":{"input_tokens":100,"output_tokens":5,"total_tokens":105}}}}"#;
+    let later = usage.replace("09:00:00", "09:00:02").replace(
+        "\"total_token_usage\":{\"input_tokens\":100,\"output_tokens\":5,\"total_tokens\":105}",
+        "\"total_token_usage\":{\"input_tokens\":200,\"output_tokens\":10,\"total_tokens\":210}",
+    );
+    for (stray, errors) in [
+        (r#""type": "event_msg", "payload": "error"}"#, 0),
+        (r#""type": "event_msg", "payload": 1}"#, 0),
+        (r#""type": "event_msg", "payload": null}"#, 0),
+        (r#""type": "event_msg", "payload": ["a"]}"#, 0),
+        (r#""type": "event_msg", "payload": "err"#, 1),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("session.jsonl");
+        let stray = format!(r#"{{"timestamp": "2026-08-21T09:00:01Z", {stray}"#);
+        std::fs::write(&path, format!("{usage}\n{stray}\n{later}\n")).unwrap();
+
+        let output = parse_codex_file_for_quota(&path, Timezone::UTC);
+
+        assert_eq!(output.errors, errors, "{stray}");
+        assert_eq!(output.entries.len(), 2, "{stray}");
+    }
+}
