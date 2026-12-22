@@ -1,16 +1,9 @@
 import { detectUsageAnomaly, hasExactCost, rankConsumers, type CostEvidence, type CostSummary, type ProjectDrilldownSummary, type RankedConsumer, type UsageHistory, type UsageOverview } from "./bridge";
-import { formatCost, formatTokens } from "./format";
+import { formatCost, formatTokens, percentLabel } from "./format";
 import { AnalysisQualityNotice, costSummaryQuality, projectLabel } from "./shared";
 
 function rankTable(input: Parameters<typeof rankConsumers>[0]) {
   return { rows: rankConsumers(input), totalRows: input.length };
-}
-
-function consumerShareLabel(share: number) {
-  const value = share.toFixed(1);
-  if (share > 0 && value === "0.0") return "<0.1";
-  if (share < 100 && value === "100.0") return ">99.9";
-  return value;
 }
 
 function consumerCost(row: CostEvidence, scope: CostEvidence = row) {
@@ -41,7 +34,7 @@ function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }:
               <td>{row.rank}</td>
               <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
               <td>{formatTokens(row.tokens)}</td>
-              <td>{consumerShareLabel(row.share)}%</td>
+              <td>{percentLabel(row.share)}%</td>
               <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{consumerAmount(row, currency)}</td>
             </tr>
           ))}

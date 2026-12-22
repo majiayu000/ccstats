@@ -1,5 +1,5 @@
 import { hasExactCost, type CostSummary, type SourceDescriptor, type TokenBreakdown, type UsageOverview, type UsageRange } from "./bridge";
-import { costIsLowerBound, displayedCost, formatTokens } from "./format";
+import { costIsLowerBound, displayedCost, formatTokens, percentLabel } from "./format";
 import { Icon } from "./Icon";
 import type { AnalyticsView } from "./App";
 import { EmptyState } from "./shared";
@@ -58,13 +58,6 @@ function TokenMap({ tokens }: { tokens: TokenBreakdown }) {
       {tokens.reported_total_adjustment < 0 ? <p className="token-adjustment-note">The provider-reported total is {formatTokens(Math.abs(tokens.reported_total_adjustment))} tokens below the named components. The total remains authoritative; the ring shows positive components.</p> : null}
     </div>
   );
-}
-
-function modelShareLabel(share: number, digits: 0 | 1) {
-  const rounded = share.toFixed(digits);
-  if (share > 0 && Number(rounded) === 0) return digits === 0 ? "<1" : "<0.1";
-  if (share < 100 && Number(rounded) === 100) return digits === 0 ? ">99" : ">99.9";
-  return rounded;
 }
 
 function ModelTable({ summary }: { summary: CostSummary }) {
@@ -159,14 +152,14 @@ export function OverviewView({ overview, summary, sourceDescriptor, range, onNav
           {models.length > 0 ? (
             <>
               {modelTokens > 0 ? (
-                <p className="model-insight"><strong>{modelShareLabel(leadingShare, 0)}<span>%</span></strong><span>of model-attributed tokens<br />from <b>{models[0].model}</b></span></p>
+                <p className="model-insight"><strong>{percentLabel(leadingShare, 0)}<span>%</span></strong><span>of model-attributed tokens<br />from <b>{models[0].model}</b></span></p>
               ) : <p className="evidence-note">No model-attributed tokens in this period.</p>}
               <ol className="model-bars">
                 {models.slice(0, 4).map((model, index) => (
                   <li key={model.model}>
                     <div>
                       <span><i className={`model-dot model-color-${index}`} />{model.model}</span>
-                      <strong>{modelTokens > 0 ? `${modelShareLabel(model.tokens.total_tokens / modelTokens * 100, 1)}%` : "—"}</strong>
+                      <strong>{modelTokens > 0 ? `${percentLabel(model.tokens.total_tokens / modelTokens * 100)}%` : "—"}</strong>
                     </div>
                     <div className="model-track"><i className={`model-color-${index}`} style={{ width: `${modelTokens > 0 ? model.tokens.total_tokens / modelTokens * 100 : 0}%` }} /></div>
                   </li>
