@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import {
   aggregateUsageOverviews,
+  rankConsumers,
   type CostSummary,
   type TokenBreakdown,
   type UsageOverview,
@@ -61,6 +62,32 @@ function overview(name: string, tokenCounts: TokenBreakdown): UsageOverview {
     elapsed_ms: 3,
   };
 }
+
+test("recorded zero costs use token shares across the full ranking", () => {
+  const rows = [
+    { name: "small", tokens: 100, cost: 0 },
+    { name: "large", tokens: 600, cost: 0 },
+    { name: "medium", tokens: 300, cost: 0 },
+  ];
+
+  expect(rankConsumers(rows, 2)).toEqual([
+    { ...rows[1], rank: 1, share_basis: "tokens", share: 60 },
+    { ...rows[2], rank: 2, share_basis: "tokens", share: 30 },
+  ]);
+});
+
+test("a positive total still uses known costs even with a free row", () => {
+  const rows = [{ name: "free", tokens: 900, cost: 0 }, { name: "paid", tokens: 100, cost: 1 }];
+  expect(rankConsumers(rows)).toEqual([
+    { ...rows[1], rank: 1, share_basis: "cost", share: 100 },
+    { ...rows[0], rank: 2, share_basis: "cost", share: 0 },
+  ]);
+});
+
+test("a zero-cost empty ledger has finite zero shares", () => {
+  const rows = [{ name: "idle", tokens: 0, cost: 0 }];
+  expect(rankConsumers(rows)).toEqual([{ ...rows[0], rank: 1, share_basis: "tokens", share: 0 }]);
+});
 
 test("cache aggregation excludes sources without cache-hit evidence", () => {
   const aggregate = aggregateUsageOverviews([

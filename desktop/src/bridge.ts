@@ -298,7 +298,9 @@ export interface MachineRollup {
 }
 
 export function rankConsumers(rows: ConsumerInput[], limit = 5): RankedConsumer[] {
-  const shareBasis = rows.length > 0 && rows.every((row) => row.cost !== null && row.cost >= 0) ? "cost" : "tokens";
+  // A recorded zero is valid, but an all-zero cost total cannot express shares.
+  const hasPositiveCost = rows.some((row) => row.cost !== null && row.cost > 0);
+  const shareBasis = hasPositiveCost && rows.every((row) => row.cost !== null && row.cost >= 0) ? "cost" : "tokens";
   const total = rows.reduce((sum, row) => sum + (shareBasis === "cost" ? row.cost ?? 0 : row.tokens), 0);
   return [...rows]
     .sort((left, right) => {
