@@ -2,8 +2,14 @@ import { hasExactCost, type CodexQuotaOverview, type CostSummary } from "./bridg
 import { formatCost } from "./format";
 import { AnalysisQualityNotice, costSummaryQuality } from "./shared";
 
-function formatPercent(value: number) {
-  return `${value.toFixed(1)}%`;
+function formatPercent(value: number, projected = false) {
+  const rounded = value.toFixed(1);
+  // Keep the provider's nonzero balance and forecast status visible at one decimal.
+  if (value > 0 && rounded === "0.0") return "<0.1%";
+  if (value < 100 && rounded === "100.0") return ">99.9%";
+  if (projected && value > 100 && rounded === "100.0") return ">100.0%";
+  if (projected && value < 90 && rounded === "90.0") return "<90.0%";
+  return `${rounded}%`;
 }
 
 function formatTimestamp(value: string | null) {
@@ -52,7 +58,7 @@ export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budg
               <dl className="limit-metrics">
                 <div><dt>Used</dt><dd data-testid="quota-used">{formatPercent(quota.quota.used_pct)}</dd></div>
                 <div><dt>Remaining</dt><dd data-testid="quota-remaining">{formatPercent(quota.quota.remaining_pct)}</dd></div>
-                <div><dt>Projected at reset</dt><dd>{formatPercent(quota.quota.projected_pct_at_reset)}</dd></div>
+                <div><dt>Projected at reset</dt><dd>{formatPercent(quota.quota.projected_pct_at_reset, true)}</dd></div>
                 <div><dt>Status</dt><dd>{quota.quota.status.replaceAll("_", " ")}</dd></div>
               </dl>
               <dl className="limit-details">
