@@ -194,13 +194,17 @@ fn warm_copy_proof_rechecks_divergence_and_pruning() {
     totals(root, &home, "warm exact again", 770, &mut failures);
 
     // The preferred archive is not eligible for this date-range scan.
-    std::fs::File::open(&b)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&b)
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
     totals(root, &home, "archive pruned only", 770, &mut failures);
     write_file(&b, &one);
-    std::fs::File::open(&a)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&a)
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
@@ -333,13 +337,17 @@ fn detailed_session_reports_share_copy_proof_after_scope_and_range_selection() {
     details("active only", 770, 1, &mut failures);
     write_file(&b, &one);
     details("exact copy", 770, 1, &mut failures);
-    std::fs::File::open(&b)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&b)
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
     details("archive pruned", 770, 1, &mut failures);
     write_file(&b, &one);
-    std::fs::File::open(&a)
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&a)
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
