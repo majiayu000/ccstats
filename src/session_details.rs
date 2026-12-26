@@ -1,9 +1,9 @@
 //! Opt-in machine contract. Plain session JSON deliberately stays unchanged.
 mod scope;
-use std::{fs::File, io::BufReader, path::Path};
+use std::{io::BufReader, path::Path};
 
 use agent_sessions::{
-    AccountingPolicy, Agent, DiscoverFilter, Event, EventKinds, Origin, ReadOptions, Role, Roots,
+    AccountingPolicy, Agent, Event, EventKinds, Origin, ReadOptions, Role, Roots,
 };
 use serde_json::{Value, json};
 
@@ -33,10 +33,12 @@ fn metadata(agent: Agent, path: &Path) -> NativeMetadata {
         include: EventKinds::META.union(EventKinds::MESSAGE),
         accounting: AccountingPolicy::UsageStatistics,
         max_file_bytes: None,
-        max_line_bytes: None,
+        max_line_bytes: (agent == Agent::Codex
+            && crate::source::codex_compressed::compressed(path))
+        .then_some(crate::source::codex_compressed::MAX_LINE),
         ..Default::default()
     };
-    let reader = File::open(path)
+    let reader = crate::source::codex_compressed::open(agent, path)
         .map_err(agent_sessions::ReadError::Io)
         .and_then(|file| agent_sessions::read_from(agent, BufReader::new(file), &options));
     let Ok(reader) = reader else {
@@ -116,14 +118,7 @@ pub(crate) fn report(source: &dyn Source, ctx: &CommandContext<'_>) -> Result<Va
     // Ordinary reports historically log discovery errors. Machine consumers need
     // an observable count so an unreadable root cannot turn into a valid zero.
     let roots = Roots::from_env_for(agent).map_err(|error| error.to_string())?;
-    let discovery = agent_sessions::discover(
-        &roots,
-        &DiscoverFilter {
-            agents: vec![agent],
-            include_subagents: true,
-            ..Default::default()
-        },
-    );
+    let discovery = crate::source::session_reader::discover_native(&roots, agent);
     let diagnostic_source = CodexSource::with_accounting_diagnostics(ctx.cli.codex_scope);
     let claude_diagnostics = ClaudeSource::with_accounting_diagnostics();
     let accounting_source: &dyn Source = if agent == Agent::Codex {

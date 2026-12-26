@@ -70,7 +70,11 @@ fn coalesce(paths: Vec<PathBuf>, root: &Path) -> Vec<PathBuf> {
         if !path.starts_with(&archived) {
             continue;
         }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        let Some(name) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(|name| name.strip_suffix(".zst").unwrap_or(name))
+        else {
             continue;
         };
         if canonical_rollout_id(name).is_none() {
@@ -91,7 +95,7 @@ fn coalesce(paths: Vec<PathBuf>, root: &Path) -> Vec<PathBuf> {
         if let Some(pair) = path
             .file_name()
             .and_then(|name| name.to_str())
-            .and_then(|name| pairs.get_mut(name))
+            .and_then(|name| pairs.get_mut(name.strip_suffix(".zst").unwrap_or(name)))
             && pair.active.replace(index).is_some()
         {
             pair.ambiguous = true;
@@ -150,7 +154,7 @@ fn equal_streams(left: &mut impl BufRead, right: &mut impl BufRead) -> std::io::
 // Exact streams can still contain a replay of a different native session.
 // Decline ambiguous or malformed identity histories rather than silently
 // removing a file. Use the same native metadata reader as the usage parser.
-fn consistent_native_identity(reader: impl BufRead, id: &str) -> Option<bool> {
+fn consistent_native_identity(reader: impl BufRead, id: &str, bounded: bool) -> Option<bool> {
     use agent_sessions::{AccountingPolicy, Agent, Event, EventKinds, ReadOptions};
     let mut events = agent_sessions::read_from(
         Agent::Codex,
@@ -159,7 +163,7 @@ fn consistent_native_identity(reader: impl BufRead, id: &str) -> Option<bool> {
             accounting: AccountingPolicy::UsageStatistics,
             include: EventKinds::META,
             max_file_bytes: None,
-            max_line_bytes: None,
+            max_line_bytes: bounded.then_some(super::super::codex_compressed::MAX_LINE),
             ..Default::default()
         },
     )
@@ -183,24 +187,46 @@ fn consistent_native_identity(reader: impl BufRead, id: &str) -> Option<bool> {
 fn proven_copy(active: &Path, archive: &Path, id: &str) -> Option<bool> {
     let a_meta = fs::symlink_metadata(active).ok()?;
     let b_meta = fs::symlink_metadata(archive).ok()?;
-    if !a_meta.is_file() || !b_meta.is_file() || a_meta.len() != b_meta.len() {
+    if !a_meta.is_file()
+        || !b_meta.is_file()
+        || (!super::super::codex_compressed::compressed(active)
+            && !super::super::codex_compressed::compressed(archive)
+            && a_meta.len() != b_meta.len())
+    {
         return Some(false);
     }
     let a_stamp = fingerprint(active).ok()?;
     let b_stamp = fingerprint(archive).ok()?;
 
-    let mut a = BufReader::with_capacity(64 * 1024, File::open(active).ok()?);
-    let mut b = BufReader::with_capacity(64 * 1024, File::open(archive).ok()?);
-    if !first_record_matches(&mut a, id)? {
-        return Some(false);
-    }
-    a.rewind().ok()?;
-    if !equal_streams(&mut a, &mut b).ok()? {
-        return Some(false);
-    }
-    a.rewind().ok()?;
-    if !consistent_native_identity(&mut a, id)? {
-        return Some(false);
+    if super::super::codex_compressed::compressed(active)
+        || super::super::codex_compressed::compressed(archive)
+    {
+        let open = |p: &Path| {
+            super::super::codex_compressed::open(agent_sessions::Agent::Codex, p)
+                .ok()
+                .map(|f| BufReader::with_capacity(64 * 1024, f))
+        };
+        if !first_record_matches(&mut open(active)?, id)?
+            || !equal_streams(&mut open(active)?, &mut open(archive)?).ok()?
+            || !consistent_native_identity(open(active)?, id, true)?
+        {
+            return Some(false);
+        }
+    } else {
+        // Preserve the original plain-file proof without extra file opens.
+        let mut a = BufReader::with_capacity(64 * 1024, File::open(active).ok()?);
+        let mut b = BufReader::with_capacity(64 * 1024, File::open(archive).ok()?);
+        if !first_record_matches(&mut a, id)? {
+            return Some(false);
+        }
+        a.rewind().ok()?;
+        if !equal_streams(&mut a, &mut b).ok()? {
+            return Some(false);
+        }
+        a.rewind().ok()?;
+        if !consistent_native_identity(&mut a, id, false)? {
+            return Some(false);
+        }
     }
     // A concurrent replacement/truncation/append invalidates the observation;
     // never persist copy proof in the cache. The scan is not a file-system lock.

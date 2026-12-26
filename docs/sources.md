@@ -9,7 +9,7 @@ table in the README is the recommended first-run set.
 | Source | Directory | Override | Features |
 |--------|-----------|----------|----------|
 | Claude Code | `~/.claude/projects/` | `CLAUDE_CONFIG_DIR` | Projects, estimated session windows, deduplication |
-| OpenAI Codex | `~/.codex/sessions/` and `archived_sessions/` | `CODEX_HOME` | Reasoning tokens, cumulative-event deduplication |
+| OpenAI Codex | `~/.codex/sessions/` and `archived_sessions/` | `CODEX_HOME` | Reasoning tokens, cumulative-event deduplication; plain JSONL and native Zstandard JSONL usage logs |
 | All sources | Multiple | Source-specific env vars | Combined daily/weekly/monthly/today/statusline summaries |
 | Cursor | Cursor usage API | `CURSOR_API_KEY` / `CURSOR_SESSION_TOKEN` | Per-event tokens, cache tokens, recorded `chargedCents` |
 | Grok | `~/.grok/sessions/`, `~/.grok/logs/unified.jsonl` | `GROK_HOME` | Complete turn tokens, per-inference API pricing, coverage metadata. See [grok.md](sources/grok.md) |
@@ -43,6 +43,18 @@ table in the README is the recommended first-run set.
 `cline`, `roocode`, `kilocode`, `opencode`, `mimocode`, `kilo`, `pi`, `senpi`,
 `kimchi`, `gjc`, `prime`, `omp`, `copilot`, `goose`, `dsh`, …) selects one
 source. `--source all` merges every registered source.
+
+## Codex compressed usage logs
+
+Ordinary Codex usage reports and detailed session reports also read native
+`.jsonl.zst` rollouts under the existing active and archive roots. A regular
+plain sibling in the same directory is preferred. Cross-directory copies only
+coalesce when their canonical name, consistent native session identity, and
+decoded bytes prove they are the same rollout. The decoder streams the logs
+without rewriting them and limits compressed and decoded data to 200 MiB,
+the Zstandard window to 128 MiB, and a decoded line to 8 MiB. Decoder failures
+discard that file's incomplete usage and contribute to parse errors. These
+rules are for usage reports, not the separate weekly quota snapshot reader.
 
 ## Configuration
 
