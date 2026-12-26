@@ -78,25 +78,6 @@ fn find_root(root: &Path) -> (Vec<PathBuf>, usize) {
     )
 }
 
-#[cfg(test)]
-mod discovery_tests {
-    use super::*;
-
-    #[test]
-    fn fx_needs_a_usage_artifact() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join(".fx");
-        assert_eq!(find_root(&root), (Vec::new(), 0));
-        fs::create_dir(&root).unwrap();
-        assert_eq!(find_root(&root), (Vec::new(), 0));
-        fs::write(root.join("usage.jsonl"), "").unwrap();
-        assert_eq!(find_root(&root), (vec![root.clone()], 0));
-        fs::remove_file(root.join("usage.jsonl")).unwrap();
-        fs::create_dir(root.join("usage-recovery")).unwrap();
-        assert_eq!(find_root(&root), (vec![root], 0));
-    }
-}
-
 #[derive(Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Fact {
@@ -416,5 +397,24 @@ fn parse_profile(path: &Path, timezone: Timezone, debug: bool, ledger: &mut Ledg
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod discovery_tests {
+    use super::*;
+
+    #[test]
+    fn fx_needs_a_usage_artifact() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join(".fx");
+        assert_eq!(find_root(&root), (Vec::new(), 0));
+        fs::create_dir(&root).unwrap();
+        assert_eq!(find_root(&root), (Vec::new(), 0));
+        fs::write(root.join("usage.jsonl"), "").unwrap();
+        assert_eq!(find_root(&root), (vec![root.clone()], 0));
+        fs::remove_file(root.join("usage.jsonl")).unwrap();
+        fs::create_dir(root.join("usage-recovery")).unwrap();
+        assert_eq!(find_root(&root), (vec![root], 0));
     }
 }

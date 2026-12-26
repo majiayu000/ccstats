@@ -154,7 +154,7 @@ fn long_context_pricing(
             "cache_creation_input_token_cost_above_1hr_above_{threshold}_tokens"
         ))
         .and_then(serde_json::Value::as_f64)
-        .unwrap_or_else(|| {
+        .unwrap_or({
             // Retain the existing proportional estimate only when no explicit
             // tiered 1h price is published. A zero base rate cannot form a ratio.
             if cache_create > 0.0 {
