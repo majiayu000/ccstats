@@ -218,7 +218,7 @@ fn ensure_table(connection: &Connection, source: &str) -> CacheResult<()> {
     Ok(())
 }
 
-fn fingerprint(path: &Path) -> CacheResult<String> {
+pub(super) fn fingerprint(path: &Path) -> CacheResult<String> {
     let metadata = fs::metadata(path)?;
     let mut stamp = format!("{}:{:?}", metadata.len(), metadata.modified()?);
     #[cfg(unix)]

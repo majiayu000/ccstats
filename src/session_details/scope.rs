@@ -1,6 +1,7 @@
 //! File selection happens before parsing so unrelated damage cannot poison a report.
 use crate::{
-    source::{Capabilities, ParseOutput, Source},
+    core::DateFilter,
+    source::{Capabilities, ParseOutput, Source, filter_codex_report_files},
     utils::Timezone,
 };
 use agent_sessions::{Agent, Discovery, FileKind, Origin, RawReadOptions, Roots};
@@ -9,6 +10,7 @@ use std::path::{Path, PathBuf};
 pub(super) struct Selection<'a> {
     source: &'a dyn Source,
     files: Vec<PathBuf>,
+    codex_root: Option<PathBuf>,
     partition: String,
     pub(super) discovery_errors: usize,
     pub(super) unattributed_files: usize,
@@ -48,6 +50,12 @@ impl<'a> Selection<'a> {
         workdirs: &[String],
         exclude_subagents: bool,
     ) -> Self {
+        // A partial discovery cannot prove that the copy group is unambiguous.
+        let codex_root = if agent == Agent::Codex && discovery.errors.is_empty() {
+            roots.codex.clone()
+        } else {
+            None
+        };
         let mut workdirs = workdirs.to_vec();
         workdirs.sort();
         workdirs.dedup();
@@ -126,6 +134,7 @@ impl<'a> Selection<'a> {
         Self {
             source,
             files,
+            codex_root,
             partition,
             discovery_errors,
             unattributed_files,
@@ -142,6 +151,22 @@ impl Source for Selection<'_> {
     }
     fn find_files(&self) -> (Vec<PathBuf>, usize) {
         (self.files.clone(), 0)
+    }
+    fn find_files_for_filter(
+        &self,
+        filter: &DateFilter,
+        timezone: Timezone,
+    ) -> (Vec<PathBuf>, usize) {
+        let files = self.files.clone();
+        // Preserve the default Source behavior for any watermark-backed
+        // selection. Native Claude/Codex reports currently use per-file caching.
+        if self.cache_policy() == crate::source::CachePolicy::Watermark {
+            return (files, 0);
+        }
+        (
+            filter_codex_report_files(files, filter, timezone, self.codex_root.as_deref()),
+            0,
+        )
     }
     fn parse_file(&self, path: &Path, timezone: Timezone, debug: bool) -> ParseOutput {
         self.source.parse_file(path, timezone, debug)

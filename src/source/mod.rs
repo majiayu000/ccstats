@@ -663,8 +663,8 @@ pub(crate) use claude::ClaudeSource;
 pub(crate) use codex::load_weekly_window_usage_from_home;
 pub use codex::{CodexQuotaError, CodexQuotaStatus, CodexWeeklyQuota};
 pub(crate) use codex::{
-    CodexQuotaObservation, CodexScope, CodexSource, load_weekly_quota_from_home,
-    load_weekly_quota_observation,
+    CodexQuotaObservation, CodexScope, CodexSource, filter_codex_report_files,
+    load_weekly_quota_from_home, load_weekly_quota_observation,
 };
 pub(crate) use grok::{
     GrokCostReport, load_daily_ranges_with_cost_reports as load_grok_daily_ranges_with_cost,

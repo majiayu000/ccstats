@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
 
-use crate::source::{Capabilities, ParseOutput, Source};
+use crate::core::DateFilter;
+use crate::source::{Capabilities, ParseOutput, Source, session_reader};
 use crate::utils::Timezone;
 
 use super::parser::{parse_codex_file_with_diagnostics, parse_codex_file_with_scope};
@@ -114,7 +115,29 @@ impl Source for CodexSource {
     }
 
     fn find_files(&self) -> (Vec<PathBuf>, usize) {
-        crate::source::session_reader::discover(agent_sessions::Agent::Codex)
+        self.find_files_for_filter(&DateFilter::default(), Timezone::UTC)
+    }
+
+    fn find_files_for_filter(
+        &self,
+        filter: &DateFilter,
+        timezone: Timezone,
+    ) -> (Vec<PathBuf>, usize) {
+        let roots = match agent_sessions::Roots::from_env_for(agent_sessions::Agent::Codex) {
+            Ok(roots) => roots,
+            Err(error) => {
+                eprintln!("Session root configuration: {error}");
+                return (Vec::new(), 1);
+            }
+        };
+        let (files, errors) = session_reader::files(&roots, agent_sessions::Agent::Codex);
+        let codex_root = if errors == 0 {
+            roots.codex.as_deref()
+        } else {
+            None
+        };
+        let files = super::filter_codex_report_files(files, filter, timezone, codex_root);
+        (files, errors)
     }
 
     fn parse_file(&self, path: &Path, timezone: Timezone, debug: bool) -> ParseOutput {
