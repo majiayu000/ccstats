@@ -102,11 +102,15 @@ impl Projection {
         Self {
             session_key: key.clone(),
             logical_key: key,
-            session_id: path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(UNKNOWN)
-                .into(),
+            session_id: if crate::source::codex_compressed::compressed(path) {
+                path.file_stem()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_suffix(".jsonl"))
+            } else {
+                path.file_stem().and_then(|s| s.to_str())
+            }
+            .unwrap_or(UNKNOWN)
+            .into(),
             project_path: String::new(),
             origin: Origin::Unknown,
             timezone,
@@ -462,6 +466,11 @@ fn parse_mode(
         }
     }
     let summary = reader.finish();
+    if crate::source::codex_compressed::compressed(path)
+        && summary.status == agent_sessions::ReadStatus::Failed
+    {
+        out.entries.clear();
+    }
     if accounting_diagnostics {
         out.errors += summary
             .ignored_types

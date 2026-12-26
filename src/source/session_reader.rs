@@ -44,7 +44,8 @@ pub(super) fn observed_reader<O: LineObserver>(
     mode: CodexUsageMode,
     observer: Rc<RefCell<O>>,
 ) -> Result<SessionReader<ObservedLines<O>>, ReadError> {
-    let file = File::open(path).map_err(ReadError::Io)?;
+    let compressed = agent == Agent::Codex && super::codex_compressed::compressed(path);
+    let file = super::codex_compressed::open(agent, path).map_err(ReadError::Io)?;
     agent_sessions::read_from(
         agent,
         ObservedLines {
@@ -55,6 +56,7 @@ pub(super) fn observed_reader<O: LineObserver>(
             filled: 0,
             eof: false,
             observer,
+            compressed,
         },
         &options(include, mode),
     )
@@ -63,7 +65,8 @@ pub(super) fn observed_reader<O: LineObserver>(
 /// Line-at-a-time reader that buffers file bytes once (no second copy per
 /// line) and shows each complete line to the observer before handing it out.
 pub(super) struct ObservedLines<O> {
-    file: File,
+    file: super::codex_compressed::Input,
+    compressed: bool,
     buffer: Vec<u8>,
     position: usize,
     line_end: usize,
@@ -80,7 +83,20 @@ impl<O> ObservedLines<O> {
         let mut searched = self.position;
         loop {
             if let Some(offset) = memchr::memchr(b'\n', &self.buffer[searched..self.filled]) {
-                return Ok(searched + offset + 1);
+                let end = searched + offset + 1;
+                if self.compressed && end - self.position > super::codex_compressed::MAX_LINE {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "compressed Codex rollout line exceeds safety limit",
+                    ));
+                }
+                return Ok(end);
+            }
+            if self.compressed && self.filled - self.position > super::codex_compressed::MAX_LINE {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "compressed Codex rollout line exceeds safety limit",
+                ));
             }
             if self.eof {
                 return Ok(self.filled);
@@ -146,8 +162,8 @@ pub(super) fn discover(agent: Agent) -> (Vec<std::path::PathBuf>, usize) {
     }
 }
 
-pub(super) fn files(roots: &Roots, agent: Agent) -> (Vec<std::path::PathBuf>, usize) {
-    let discovery = agent_sessions::discover(
+pub(crate) fn discover_native(roots: &Roots, agent: Agent) -> agent_sessions::Discovery {
+    let mut discovery = agent_sessions::discover(
         roots,
         &agent_sessions::DiscoverFilter {
             agents: vec![agent],
@@ -155,6 +171,14 @@ pub(super) fn files(roots: &Roots, agent: Agent) -> (Vec<std::path::PathBuf>, us
             ..Default::default()
         },
     );
+    if agent == Agent::Codex {
+        super::codex_compressed::supplement(roots, &mut discovery);
+    }
+    discovery
+}
+
+pub(super) fn files(roots: &Roots, agent: Agent) -> (Vec<std::path::PathBuf>, usize) {
+    let discovery = discover_native(roots, agent);
     let errors = discovery.errors.len();
     for error in discovery.errors {
         eprintln!(
@@ -177,14 +201,7 @@ pub(super) fn diagnose(agent: Agent) -> super::SourceDiagnostic {
 }
 
 fn diagnose_roots(roots: &Roots, agent: Agent) -> super::SourceDiagnostic {
-    let discovery = agent_sessions::discover(
-        roots,
-        &agent_sessions::DiscoverFilter {
-            agents: vec![agent],
-            include_subagents: true,
-            ..Default::default()
-        },
-    );
+    let discovery = discover_native(roots, agent);
     if !discovery.errors.is_empty() {
         return super::SourceDiagnostic::error(
             discovery

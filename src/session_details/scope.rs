@@ -24,8 +24,27 @@ fn native_context(agent: Agent, path: &Path) -> (Option<String>, bool) {
         max_read_bytes: None,
         ..Default::default()
     };
-    let Ok(reader) = agent_sessions::read_raw_file(path, &options) else {
-        return (None, false);
+    let reader: Box<
+        dyn Iterator<Item = Result<agent_sessions::RawRecord, agent_sessions::StreamError>>,
+    > = if agent == Agent::Codex && crate::source::codex_compressed::compressed(path) {
+        let Ok(input) = crate::source::codex_compressed::open(agent, path) else {
+            return (None, false);
+        };
+        let Ok(reader) = agent_sessions::read_raw_from(
+            std::io::BufReader::new(input),
+            &RawReadOptions {
+                max_line_bytes: Some(crate::source::codex_compressed::MAX_LINE),
+                ..options
+            },
+        ) else {
+            return (None, false);
+        };
+        Box::new(reader)
+    } else {
+        let Ok(reader) = agent_sessions::read_raw_file(path, &options) else {
+            return (None, false);
+        };
+        Box::new(reader)
     };
     let mut subagent = false;
     for record in reader.flatten() {
