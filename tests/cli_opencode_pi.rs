@@ -317,3 +317,37 @@ fn opencode_readonly_wal_diagnostic_keeps_reports_and_cache_private() {
         }
     }
 }
+
+#[test]
+fn opencode_wal_warning_with_closed_stderr_still_returns_statusline_json() {
+    let root = tempfile::tempdir().expect("isolated test");
+    let db = root.path().join("opencode.db");
+    create_opencode_db(&db);
+    Connection::open(&db)
+        .expect("open fixture")
+        .execute_batch("PRAGMA journal_mode=WAL;")
+        .expect("set WAL");
+
+    let (reader, writer) = std::io::pipe().expect("stderr pipe");
+    drop(reader);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ccstats"))
+        .args([
+            "statusline",
+            "--source",
+            "opencode",
+            "--json",
+            "--offline",
+            "--no-cache",
+        ])
+        .env("OPENCODE_DB", &db)
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .env("XDG_CACHE_HOME", root.path().join("cache"))
+        .stderr(writer)
+        .output()
+        .expect("run ccstats");
+    assert!(output.status.success(), "{}", output.status);
+    let report: Value = serde_json::from_slice(&output.stdout).expect("statusline JSON");
+    assert_eq!(report["source"], "OpenCode");
+    assert_eq!(report["data_quality"]["parse_errors"], 0);
+}
