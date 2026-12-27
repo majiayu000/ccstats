@@ -75,7 +75,11 @@ Manual session names are stored separately in the desktop WebView's local
 storage, keyed by source and session ID. They survive app restarts on that
 device, are removed with **Use source title**, and are not included in machine
 snapshot exports. Clearing the app's website data removes these manual names.
-The source's indices and original transcripts are never modified.
+The source's indices and original transcripts are never modified. SQLite
+read-only connections may still create or update WAL/SHM coordination files
+next to WAL-mode source databases. ccstats does not copy full source databases;
+see [OpenCode SQLite journal notes](sources.md#opencode-sqlite-journal-notes)
+for a caller-prepared private snapshot alternative.
 
 The desktop app does not send machine snapshots itself. Cross-device rollups
 require an explicit JSON export on one device and an explicit import on another.

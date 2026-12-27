@@ -205,3 +205,115 @@ fn sources_listing_exposes_opencode_and_pi_capabilities() {
 
     let _ = fs::remove_dir_all(root);
 }
+
+const WAL_WARNING: &str = "SQLite read-only mode may create WAL/SHM";
+const TRANSCRIPT_CANARY: &str = "D0111_SYNTHETIC_PRIVATE_TRANSCRIPT_SENTINEL_8619";
+
+fn assert_no_transcript_copy(root: &Path, source: &Path) {
+    for entry in fs::read_dir(root).expect("inspect isolated outputs") {
+        let path = entry.expect("output entry").path();
+        if path == source {
+            continue;
+        }
+        if path.is_dir() {
+            assert_no_transcript_copy(&path, source);
+        } else {
+            assert!(
+                !fs::read(&path)
+                    .expect("read synthetic output")
+                    .windows(TRANSCRIPT_CANARY.len())
+                    .any(|window| window == TRANSCRIPT_CANARY.as_bytes()),
+                "transcript copied to {}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn opencode_readonly_wal_diagnostic_keeps_reports_and_cache_private() {
+    for (journal, broken) in [("WAL", false), ("DELETE", false), ("WAL", true)] {
+        for no_cache in [false, true] {
+            let root = tempfile::tempdir().expect("isolated test");
+            let source = root.path().join("source");
+            let db = source.join("opencode.db");
+            create_opencode_db(&db);
+            {
+                let connection = Connection::open(&db).expect("open fixture");
+                let mode: String = connection
+                    .query_row(&format!("PRAGMA journal_mode={journal}"), [], |row| {
+                        row.get(0)
+                    })
+                    .expect("set journal");
+                assert_eq!(mode.to_uppercase(), journal);
+                connection
+                    .execute_batch("CREATE TABLE part(id TEXT, data TEXT);")
+                    .expect("synthetic transcript table");
+                connection
+                    .execute("INSERT INTO part VALUES('p', ?1)", [TRANSCRIPT_CANARY])
+                    .expect("insert synthetic transcript");
+                if broken {
+                    connection
+                        .execute_batch("DROP TABLE message; DROP TABLE session_message;")
+                        .expect("inject schema failure");
+                }
+            }
+            let original = fs::read(&db).expect("original fixture");
+            assert_eq!(fs::read_dir(&source).expect("source entries").count(), 1);
+            let config = root.path().join("config");
+            let cache = root.path().join("cache");
+            let data = root.path().join("data");
+            let temp = root.path().join("temp");
+            fs::create_dir(&temp).expect("isolated temp");
+            let mut args = vec![
+                "daily",
+                "--source",
+                "opencode",
+                "--json",
+                "--offline",
+                "--no-cost",
+                "--timezone",
+                "UTC",
+                "--since",
+                "2026-08-31",
+                "--until",
+                "2026-08-31",
+            ];
+            if no_cache {
+                args.push("--no-cache");
+            }
+            let (ok, stdout, stderr) = run_ccstats(
+                &args,
+                &[
+                    ("OPENCODE_DB", &db),
+                    ("HOME", root.path()),
+                    ("USERPROFILE", root.path()),
+                    ("XDG_CONFIG_HOME", &config),
+                    ("XDG_CACHE_HOME", &cache),
+                    ("XDG_DATA_HOME", &data),
+                    ("LOCALAPPDATA", &cache),
+                    ("APPDATA", &config),
+                    ("TMPDIR", &temp),
+                    ("TEMP", &temp),
+                    ("TMP", &temp),
+                ],
+            );
+            assert!(ok, "{}", String::from_utf8_lossy(&stderr));
+            let json: Value = serde_json::from_slice(&stdout).expect("report JSON");
+            assert_eq!(
+                String::from_utf8_lossy(&stderr).contains(WAL_WARNING),
+                journal == "WAL"
+            );
+            assert!(!String::from_utf8_lossy(&stdout).contains(TRANSCRIPT_CANARY));
+            assert!(!String::from_utf8_lossy(&stderr).contains(TRANSCRIPT_CANARY));
+            if broken {
+                assert_eq!(json[0]["data_quality"]["parse_errors"], 1);
+            } else {
+                assert_eq!(json[0]["input_tokens"], 100);
+                assert_eq!(json[0]["data_quality"]["parse_errors"], 0);
+            }
+            assert_eq!(fs::read(&db).expect("read source"), original);
+            assert_no_transcript_copy(root.path(), &source);
+        }
+    }
+}

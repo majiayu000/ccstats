@@ -27,6 +27,7 @@ mod openclaw;
 mod openclaw_store;
 mod opencode;
 mod opencode_fork;
+mod opencode_wal;
 mod pi;
 mod pi_fork_paths;
 mod pi_fork_schema;
