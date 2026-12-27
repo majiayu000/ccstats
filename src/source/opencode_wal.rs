@@ -1,7 +1,7 @@
 //! Advisory only: never alter SQLite's locking or journal behavior.
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 pub(super) fn warn_before_read(path: &Path) {
@@ -29,7 +29,9 @@ pub(super) fn warn_before_read(path: &Path) {
         matches!(Path::new(&sidecar).try_exists(), Ok(false))
     });
     if missing_sidecar {
-        eprintln!(
+        // A closed diagnostics pipe must not interrupt the report.
+        let _ = writeln!(
+            io::stderr(),
             "Warning: OpenCode SQLite read-only mode may create WAL/SHM files beside the database. To avoid touching the original source, point OPENCODE_DB at a private, stable, checkpointed snapshot in DELETE journal mode."
         );
     }
