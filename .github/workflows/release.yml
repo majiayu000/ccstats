@@ -384,6 +384,14 @@ jobs:
         with:
           path: artifacts
 
+      # Release assets share one flat name space, unlike workflow artifacts.
+      - name: Give the desktop notices a distinct release filename
+        run: |
+          test -s artifacts/license-notices/THIRD_PARTY_NOTICES.md
+          test -s artifacts/desktop-license-notices/THIRD_PARTY_NOTICES.md
+          mv artifacts/desktop-license-notices/THIRD_PARTY_NOTICES.md \
+            artifacts/desktop-license-notices/THIRD_PARTY_NOTICES-desktop.md
+
       - name: Create Release
         uses: softprops/action-gh-release@v3
         with:
