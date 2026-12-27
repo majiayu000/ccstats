@@ -649,6 +649,9 @@ fn parse_opencode_database(
     debug: bool,
     profile: ParseProfile,
 ) -> ParseOutput {
+    if profile.source == "opencode" {
+        super::opencode_wal::warn_before_read(path);
+    }
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let connection = match Connection::open_with_flags(path, flags) {
         Ok(connection) => connection,

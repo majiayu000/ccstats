@@ -145,6 +145,23 @@ currently use their standard local directories. Senpi `settings.json` /
 with the one-off `--session-dir` flag, set `SENPI_CODING_AGENT_SESSION_DIR` to
 that same directory for ccstats.
 
+## OpenCode SQLite journal notes
+
+OpenCode databases are opened read-only, but SQLite may create or update
+`-wal` and `-shm` coordination files next to WAL-mode databases. A warning
+on stderr is emitted when the database header indicates WAL mode and a
+sidecar is missing before a parse. This is advisory, not a guarantee about
+concurrent writers or absence of filesystem changes. JSON stdout is unchanged.
+
+If the original source directory must remain untouched, prepare a private,
+stable, fully checkpointed snapshot in DELETE journal mode yourself, then set
+`OPENCODE_DB` to its absolute path. Never simply copy a live SQLite main file:
+committed records may still be in the WAL. Snapshots can contain private
+transcripts, so keep them private and remove them when no longer needed.
+ccstats does not make a snapshot, checkpoint the original, delete sidecars,
+or mark a live database immutable. See [SQLite WAL read-only databases](https://sqlite.org/wal.html#read_only_databases)
+and [SQLite online backup](https://sqlite.org/backup.html) for the distinction.
+
 ## Cursor notes
 
 Cursor usage comes from Cursor's usage API, not from local `state.vscdb`
