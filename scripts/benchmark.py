@@ -216,7 +216,25 @@ def main() -> int:
     target = Path(os.environ.get("CARGO_TARGET_DIR") or "target")
     executable = "ccstats.exe" if os.name == "nt" else "ccstats"
     binary = workspace / target / "release" / executable
-    if not binary.exists():
+    if os.environ.get("CARGO_BUILD_TARGET"):
+        # Cargo resolves host-tuple and custom target specs; do not guess the path.
+        build = subprocess.run(
+            ["cargo", "build", "--release", "--bin", "ccstats",
+             "--message-format=json-render-diagnostics"],
+            cwd=workspace, check=True, stdout=subprocess.PIPE, text=True,
+        )
+        artifacts = {
+            Path(msg["executable"])
+            for msg in map(json.loads, build.stdout.splitlines())
+            if msg.get("reason") == "compiler-artifact"
+            and msg.get("executable")
+            and msg["target"]["name"] == "ccstats"
+            and "bin" in msg["target"]["kind"]
+        }
+        if len(artifacts) != 1:
+            parser.error("expected one ccstats executable for CARGO_BUILD_TARGET")
+        binary = artifacts.pop()
+    elif not binary.exists():
         subprocess.run(
             ["cargo", "build", "--release"],
             cwd=workspace,

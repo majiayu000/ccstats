@@ -1,6 +1,7 @@
 """Resolve the benchmark target without launching either Cargo or ccstats."""
 
 import io
+import json
 import os
 import sys
 import tempfile
@@ -47,3 +48,44 @@ class BenchmarkTarget(unittest.TestCase):
                     self.assertEqual(build.call_count, int(needs_build))
                     if needs_build:
                         self.assertEqual(build.call_args.kwargs["cwd"], root)
+
+    def test_build_target_uses_cargo_reported_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            name = "ccstats.exe" if os.name == "nt" else "ccstats"
+            stale = root / "target/release" / name
+            stale.parent.mkdir(parents=True)
+            stale.touch()
+            actual = root / "target/custom-host/release" / name
+
+            def artifact(kind, binary):
+                return json.dumps({
+                    "reason": "compiler-artifact",
+                    "target": {"name": "ccstats", "kind": [kind]},
+                    "executable": str(binary),
+                })
+
+            for target in ("x86_64-unknown-linux-gnu", "host-tuple"):
+                with (
+                    self.subTest(target=target),
+                    patch.object(benchmark, "__file__", str(root / "scripts/benchmark.py")),
+                    patch.dict(os.environ, {"CARGO_BUILD_TARGET": target}, clear=True),
+                    patch.object(sys, "argv", [
+                        "benchmark.py", "--iters", "1", "--warmup", "0", "--json",
+                        "--claude-files", "1", "--claude-lines", "2",
+                        "--codex-files", "1", "--codex-events", "1",
+                    ]),
+                    patch.object(benchmark.subprocess, "run") as build,
+                    patch.object(benchmark, "benchmark", return_value={}) as measure,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    build.return_value.stdout = "\n".join([
+                        artifact("lib", stale), artifact("bin", actual),
+                    ])
+                    self.assertEqual(benchmark.main(), 0)
+                    build.assert_called_once_with(
+                        ["cargo", "build", "--release", "--bin", "ccstats",
+                         "--message-format=json-render-diagnostics"],
+                        cwd=root, check=True, stdout=benchmark.subprocess.PIPE, text=True,
+                    )
+                    self.assertEqual(measure.call_args.args[0], actual)
