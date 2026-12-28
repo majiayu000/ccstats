@@ -66,7 +66,10 @@ if [ -n "$actual_tag" ] && [ "$actual_tag" != "$expected_tag" ]; then
     exit 1
 fi
 
-if ! grep -Eq "^## \[$version\]( - |$)" CHANGELOG.md; then
+if ! awk -v heading="## [$version]" '
+    $0 == heading || index($0, heading " - ") == 1 { found = 1; exit }
+    END { exit !found }
+' CHANGELOG.md; then
     echo "CHANGELOG.md is missing a release section for [$version]." >&2
     exit 1
 fi
