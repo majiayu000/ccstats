@@ -214,11 +214,11 @@ Claude Code 的流式响应会为同一个 `message.id` 写入多条日志（每
 ### 日志位置
 
 ```
-~/.codex/sessions/*.jsonl
-~/.codex/archived_sessions/*.jsonl
+~/.codex/sessions/
+~/.codex/archived_sessions/
 ```
 
-可通过 `CODEX_HOME` 环境变量覆盖。
+可通过 `CODEX_HOME` 环境变量覆盖。用量和会话报告会读取这两个目录下的 `.jsonl` 及原生 `.jsonl.zst` 文件。同目录有同名普通文件时优先读普通文件。压缩日志支持不适用于单独的周额度快照读取器。解压限制和错误处理见[数据源说明](../sources.md#codex-compressed-usage-logs)。
 
 ### 原始字段
 
@@ -290,11 +290,13 @@ Codex `event_msg / token_count` 日志中 `total_token_usage` 是**累积值**�
 
 ### 去重
 
+先核对文件副本，再对保留的事件去重。活动目录与归档目录中的原生日志，只有规范文件名、会话身份、解压后的内容三个条件都一致时，才按同一份日志处理。例如，一份 1,250 token 的日志及其原样归档副本合计 1,250 token。两个不同会话各用 1,250 token 时，合计 2,500 token。仅凭 token 数相同不能合并。
+
 累计 reader 的重复判断与 loader 的事件去重是两层规则。Codex parser 用逻辑 session、模型、epoch，以及累计 / 增量各自的 input、cache read、cache write、output、reasoning 和 reported total 生成事件 ID；该 ID 不含 1h cache write 分量。
 
 累计计数下降会开启新的去重 epoch，零增量的 reset 记录也参与 epoch 更新。同一 epoch 的累计 / 增量副本继续去重；reset 后重新达到相同累计 / 增量则属于新的用量。epoch 来自日志的累计序列，不依赖文件路径或行号。
 
-epoch 为 0 且上述累计 / 增量六分量相等时（通常是首个累计样本），loader 仍按文件范围去重；其他累计事件使用 source-wide ID。同一逻辑 session、模型、epoch 和向量的跨文件副本可合并，但不能据此保证整份 active/archive 副本完全不重复计数。逻辑 session 优先使用 `session_meta.id`，缺失时退回文件路径。
+epoch 为 0 且上述累计 / 增量六分量相等时（通常是首个累计样本），loader 仍按文件范围去重；其他累计事件使用 source-wide ID。同一逻辑 session、模型、epoch 和向量的跨文件副本可合并。文件级核对无法证明两份日志相同时，不保证消除所有部分重叠的事件。逻辑 session 优先使用 `session_meta.id`，缺失时退回文件路径。
 
 ### 模型获取
 
