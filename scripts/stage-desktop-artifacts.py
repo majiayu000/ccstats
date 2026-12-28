@@ -48,8 +48,16 @@ def stage(search_root: Path, output_dir: Path, target: str) -> Path:
             f"expected exactly one installer under {search_root}, found: {names}"
         )
     source = installers[0]
+    suffix = canonical_suffix(source)
+    for platform, expected in (
+        ("-apple-darwin", ".dmg"),
+        ("-pc-windows-msvc", ".msi"),
+        ("-unknown-linux-gnu", ".AppImage"),
+    ):
+        if target.endswith(platform) and suffix != expected:
+            raise SystemExit(f"{target} requires {expected}, found {source.name}")
     output_dir.mkdir(parents=True, exist_ok=True)
-    destination = output_dir / f"ccstats-desktop-{target}{canonical_suffix(source)}"
+    destination = output_dir / f"ccstats-desktop-{target}{suffix}"
     destination.write_bytes(source.read_bytes())
     sidecar = output_dir / f"{destination.name}.sha256"
     sidecar.write_bytes(
@@ -81,6 +89,21 @@ def self_test() -> None:
             expected_sidecar = f"{digest}  {expected.name}\n".encode("ascii")
             if sidecar.read_bytes() != expected_sidecar:
                 raise SystemExit(f"checksum mismatch for {target}")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bundle = root / "bundle"
+        bundle.mkdir()
+        (bundle / "wrong.msi").write_bytes(b"synthetic")
+        output = root / "staged"
+        try:
+            stage(bundle, output, "x86_64-unknown-linux-gnu")
+        except SystemExit as error:
+            if "requires .AppImage" not in str(error):
+                raise
+        else:
+            raise SystemExit("Linux staging accepted an MSI")
+        if output.exists():
+            raise SystemExit("mismatched installer created output")
     print("stage-desktop-artifacts self-test passed")
 
 
