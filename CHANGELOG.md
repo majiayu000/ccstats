@@ -4,10 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Codex usage and session reports read native `.jsonl.zst` logs in both active and archive directories. The weekly quota reader still uses plain logs.
+- Warn on stderr when opening an OpenCode database in WAL mode with missing sidecars. The status line can still write JSON to stdout if the warning cannot be delivered.
+
 ### Changed
 - History CSV appends `cache_creation_1h_tokens` and `reported_total_adjustment`, so the exported token columns reconcile with `total_tokens`. The existing columns keep their order.
 
 ### Fixed
+- Count an active Codex rollout and its exact archived copy once. The canonical name, session identity and decoded contents must agree. Distinct sessions with identical token counts still count separately.
+- Give CLI and desktop third-party notices distinct filenames on GitHub Releases.
 - Keep Codex weekly quota and usage estimates available when a session file contains records whose payload is not an object.
 - Count a Cursor event whose provider ID is a small number separately from events without an ID.
 - Desktop Live: offer Pause and a guarded retry before the first snapshot, keep the last warning during a manual retry, and do not record a drop to zero when the scan reported errors.
