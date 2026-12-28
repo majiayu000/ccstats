@@ -247,3 +247,26 @@ fn compressed_details_preserve_native_context_and_corruption_is_not_usage() {
         "{corrupt}"
     );
 }
+
+#[test]
+fn daily_warns_when_an_entire_compressed_rollout_is_omitted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("codex");
+    write_file(&active(&home, &rollout(ID)), &content(ID, &[(770, 770)]));
+    let path = archive(&home, &rollout(OTHER_ID)).with_extension("jsonl.zst");
+    let mut text = content(OTHER_ID, &[(100, 100)]);
+    text.push_str(&"x".repeat(8 * 1024 * 1024 + 1));
+    compress(&path, &text);
+
+    let (ok, stdout, stderr) = run_ccstats(
+        &["codex", "daily", "-j", "-O", "--no-cost", "--no-cache"],
+        &[("HOME", tmp.path()), ("CODEX_HOME", &home)],
+    );
+    let warning = String::from_utf8_lossy(&stderr);
+    assert!(ok, "{warning}");
+    let rows: Vec<Value> = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["total_tokens"], 770);
+    assert_eq!(rows[0]["data_quality"]["parse_errors"], 1);
+    assert!(warning.contains("entire files"), "{warning}");
+}
