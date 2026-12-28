@@ -63,6 +63,32 @@ function overview(name: string, tokenCounts: TokenBreakdown): UsageOverview {
   };
 }
 
+test("an unpriced observed zero-token record does not become free in All Sources", () => {
+  const unpriced = overview("unpriced", tokens(0, 0, null));
+  const paid = overview("paid", tokens(100, 0, null));
+  const quiet = overview("quiet", tokens(0, 0, null));
+  for (const row of unpriced.summaries) {
+    row.cost = row.cost_usd = row.models[0].cost = row.models[0].cost_usd = null;
+    row.pricing_source = row.models[0].pricing_source = "unknown";
+  }
+  for (const row of paid.summaries) {
+    row.cost = row.cost_usd = row.models[0].cost = row.models[0].cost_usd = 3;
+  }
+  for (const row of quiet.summaries) {
+    row.valid_entries = 0;
+    row.models = [];
+    row.cost = row.cost_usd = null;
+  }
+  for (const inputs of [[unpriced], [unpriced, paid]]) {
+    for (const row of aggregateUsageOverviews(inputs).summaries) {
+      expect([row.cost, row.cost_usd, row.models[0].cost, row.models[0].cost_usd]).toEqual([null, null, null, null]);
+    }
+  }
+  for (const row of aggregateUsageOverviews([paid, quiet]).summaries) {
+    expect([row.cost, row.cost_usd, row.models[0].cost, row.models[0].cost_usd]).toEqual([3, 3, 3, 3]);
+  }
+});
+
 test("recorded zero costs use token shares across the full ranking", () => {
   const rows = [
     { name: "small", tokens: 100, cost: 0 },

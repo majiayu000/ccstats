@@ -349,16 +349,16 @@ function addTokens(target: TokenBreakdown, source: TokenBreakdown) {
   target.total_tokens += source.total_tokens;
 }
 
-function sumCost(
-  summaries: ReadonlyArray<{ cost: number | null; tokens: TokenBreakdown }>,
-) {
+function sumCost(rows: ReadonlyArray<CostSummary | ModelCostSummary>, field: "cost" | "cost_usd") {
   let total = 0;
-  for (const summary of summaries) {
-    if (summary.cost === null) {
-      if (summary.tokens.total_tokens > 0) return null;
+  for (const row of rows) {
+    const amount = row[field];
+    if (amount === null) {
+      // A zero token total can still represent an observed, unpriced record.
+      if (row.tokens.total_tokens > 0 || "model" in row || row.valid_entries > 0 || row.models.length > 0) return null;
       continue;
     }
-    total += summary.cost;
+    total += amount;
   }
   return total;
 }
@@ -420,8 +420,8 @@ function aggregateModels(summaries: CostSummary[]): ModelCostSummary[] {
       const kinds = new Set(rows.map((row) => row.cost_kind));
       return {
         model,
-        cost: sumCost(rows),
-        cost_usd: sumCost(rows.map((row) => ({ cost: row.cost_usd, tokens: row.tokens }))),
+        cost: sumCost(rows, "cost"),
+        cost_usd: sumCost(rows, "cost_usd"),
         estimated_cost: sumOptionalAmounts(rows.map((row) => row.estimated_cost)),
         estimated_cost_usd: sumOptionalAmounts(rows.map((row) => row.estimated_cost_usd)),
         cost_kind: kinds.size === 1 ? rows[0].cost_kind : "mixed",
@@ -472,8 +472,8 @@ export function aggregateUsageOverviews(overviews: UsageOverview[]): UsageOvervi
       since,
       until,
       currency: overviews[0].currency,
-      cost: sumCost(sourceSummaries),
-      cost_usd: sumCost(sourceSummaries.map((summary) => ({ cost: summary.cost_usd, tokens: summary.tokens }))),
+      cost: sumCost(sourceSummaries, "cost"),
+      cost_usd: sumCost(sourceSummaries, "cost_usd"),
       estimated_cost: sumOptionalAmounts(sourceSummaries.map((summary) => summary.estimated_cost)),
       estimated_cost_usd: sumOptionalAmounts(sourceSummaries.map((summary) => summary.estimated_cost_usd)),
       cost_kind: evidenceSummaries.length === 0
