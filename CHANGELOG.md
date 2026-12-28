@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-28
+
 ### Added
 - Codex usage and session reports read native `.jsonl.zst` logs in both active and archive directories. The weekly quota reader still uses plain logs.
 - Warn on stderr when opening an OpenCode database in WAL mode with missing sidecars. The status line can still write JSON to stdout if the warning cannot be delivered.
