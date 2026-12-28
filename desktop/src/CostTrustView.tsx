@@ -1,5 +1,5 @@
 import { hasExactCost, type CostSummary, type UsageOverview, type UsageRange } from "./bridge";
-import { costIsLowerBound, displayedCost, formatCost, formatTokens } from "./format";
+import { costIsLowerBound, displayedCost, formatCost, formatTokens, percentLabel } from "./format";
 
 const PRICING_EVIDENCE: Record<string, { label: string; detail: string }> = {
   recorded: { label: "Source-recorded", detail: "The source supplied the monetary amount. It is preserved as recorded, not described as an invoice." },
@@ -28,7 +28,7 @@ function usageBasis(kind: string) {
 function coverageLabel(summary: CostSummary) {
   const coverage = summary.api_equivalent_cost_coverage;
   if (!coverage) return "Not applicable";
-  return `${coverage.percent.toFixed(1)}%`;
+  return `${percentLabel(coverage.percent)}%`;
 }
 
 function trustStatus(summary: CostSummary) {
