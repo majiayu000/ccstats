@@ -205,7 +205,7 @@ impl<'a> DataLoader<'a> {
         let file_count = files.len();
         let cached_before = self.source.cached_file_count();
         let parse_start = Instant::now();
-        let (result, parse_errors) = files
+        let (result, errors) = files
             .par_iter()
             .map(|path| {
                 if self.cancelled.is_some_and(|cancelled| cancelled()) {
@@ -240,12 +240,12 @@ impl<'a> DataLoader<'a> {
             eprintln!(
                 "Processed {file_count} files ({cached} cache hit, {missed} cache miss), filtered and merged ({parse_ms:.2}ms)"
             );
-            if parse_errors > 0 {
-                eprintln!("Warning: ignored {parse_errors} malformed records");
+            if errors > 0 {
+                eprintln!("Warning: skipped malformed records or entire files. Errors: {errors}");
             }
         }
 
-        Some((result, parse_errors + discovery_errors))
+        Some((result, errors + discovery_errors))
     }
 
     /// Load and deduplicate entries incrementally to avoid buffering all raw records in memory.

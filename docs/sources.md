@@ -56,6 +56,11 @@ the Zstandard window to 128 MiB, and a decoded line to 8 MiB. Decoder failures
 discard that file's incomplete usage and contribute to parse errors. These
 rules are for usage reports, not the separate weekly quota snapshot reader.
 
+If usage looks incomplete, run the same report with `--debug` to locate
+unreadable files. A single read error can exclude an entire rollout. In daily
+JSON, each row repeats the same report-wide `data_quality` counters. Read
+`parse_errors` once for the report. Summing it across days inflates the count.
+
 ## Configuration
 
 ccstats reads an optional TOML config file before command execution. CLI flags

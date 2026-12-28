@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file.
 - History CSV appends `cache_creation_1h_tokens` and `reported_total_adjustment`, so the exported token columns reconcile with `total_tokens`. The existing columns keep their order.
 
 ### Fixed
+- Clarify that usage reports may omit entire files when a read fails. The warning counts errors, not lost records.
 - Count an active Codex rollout and its exact archived copy once. The canonical name, session identity and decoded contents must agree. Distinct sessions with identical token counts still count separately.
 - Give CLI and desktop third-party notices distinct filenames on GitHub Releases.
 - Keep Codex weekly quota and usage estimates available when a session file contains records whose payload is not an object.
