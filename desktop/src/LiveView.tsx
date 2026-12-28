@@ -30,8 +30,8 @@ export function useLiveUsage(
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
-  // The snapshot on screen: its scope and token total, or null before the first good read.
-  const lastToday = useRef<{ scope: string; tokens: number } | null>(null);
+  // Keep each contributor's last trusted total within the current ledger scope.
+  const lastToday = useRef<{ scope: string; tokensBySource: Map<string, number> } | null>(null);
 
   const refresh = useCallback(async (resetBaseline = false, poll?: { active: boolean }) => {
     if (!selectedSource || (!resetBaseline && refreshingRef.current)) return;
@@ -63,16 +63,22 @@ export function useLiveUsage(
       // Failed reads can resolve as an empty summary, but scan errors carry no date:
       // one old malformed record must not block Live on a quiet day. Reject the zero
       // only when every period is empty or it contradicts this day's last snapshot.
-      const contradictsSnapshot = lastToday.current?.scope === scope && lastToday.current.tokens > 0;
-      if (today.parse_error_entries > 0 && hasNoUsage(today) && (contradictsSnapshot || next.summaries.every(hasNoUsage))) {
-        throw new Error(`Cannot confirm today's usage: no valid entries today. Combined scan errors: ${formatTokens(today.parse_error_entries)}. Their dates are unknown.`);
+      const tokensBySource = new Map<string, number>();
+      for (const source of next.source_overviews ?? [next]) {
+        const row = source.summaries.find((summary) => summary.range === "today")!;
+        const previous = lastToday.current?.scope === scope ? lastToday.current.tokensBySource.get(source.source_name) : 0;
+        if (row.parse_error_entries > 0 && hasNoUsage(row) && ((previous ?? 0) > 0 || source.summaries.every(hasNoUsage))) {
+          const label = next.source_overviews ? ` for ${source.display_name}` : "";
+          throw new Error(`Cannot confirm today's usage${label}: no valid entries today. Combined scan errors: ${formatTokens(row.parse_error_entries)}. Their dates are unknown.`);
+        }
+        tokensBySource.set(source.source_name, row.tokens.total_tokens);
       }
       if (!isCurrent()) return;
       const now = new Date().toISOString();
       setError(null);
       setOverview(next);
       setUpdatedAt(now);
-      lastToday.current = { scope, tokens: today.tokens.total_tokens };
+      lastToday.current = { scope, tokensBySource };
       setStart((previous) => !resetBaseline && previous?.scope === scope
         ? previous
         : { scope, summary: today, at: now });
