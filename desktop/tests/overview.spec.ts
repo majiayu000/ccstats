@@ -221,3 +221,34 @@ test("keeps unpriced totals unknown when one source has a lower bound", async ({
   await expect(page.getByTestId("trust-displayed-cost")).toHaveText("$37.80");
   await expect(page.getByRole("row", { name: /OpenAI Codex/ }).getByRole("cell", { name: "$18.90" })).toHaveClass("known-cost");
 });
+
+test("cost evidence keeps partial pricing coverage distinct from exact endpoints", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      for (const summary of result.summaries) {
+        const priced = { today: 9_999, this_week: 1, this_month: 10_000 }[summary.range];
+        summary.api_equivalent_cost_coverage = {
+          total_tokens: 10_000, priced_tokens: priced, percent: priced / 10_000 * 100,
+          complete: priced === 10_000, cost_is_lower_bound: priced < 10_000,
+        };
+      }
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await page.getByRole("button", { name: "Cost evidence" }).click();
+  const coverage = page.getByTestId("trust-coverage");
+  const sourceRow = page.getByRole("row", { name: /Claude Code/ });
+  await expect(coverage).toHaveText(">99.9%");
+  await expect(sourceRow.getByRole("cell", { name: ">99.9%", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(coverage).toHaveText("<0.1%");
+  await page.getByRole("button", { name: "This month" }).click();
+  await expect(coverage).toHaveText("100.0%");
+});
