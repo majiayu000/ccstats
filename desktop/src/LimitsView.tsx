@@ -60,20 +60,21 @@ export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budg
   const limit = Number(budget);
   const minimumBudget = 0.01;
   const validLimit = Number.isFinite(limit) && limit >= minimumBudget;
+  const incompleteScan = (monthly?.parse_error_entries ?? 0) > 0;
   const spent = monthly?.cost ?? null;
   const spentIsLowerBound = monthly?.api_equivalent_cost_coverage?.cost_is_lower_bound === true;
   const spentIsExact = monthly !== null && hasExactCost(monthly);
   const spentPrefix = spentIsLowerBound ? "≥ " : spent !== null && !spentIsExact ? "≈ " : "";
   const [asOfYear, asOfMonth, daysElapsed] = monthly?.until?.split("-").map(Number) ?? [];
   const daysInMonth = asOfYear && asOfMonth ? new Date(Date.UTC(asOfYear, asOfMonth, 0)).getUTCDate() : 0;
-  const projected = spent === null || !daysElapsed || !daysInMonth ? null : spent * daysInMonth / daysElapsed;
-  const remaining = spent === null || !validLimit || !spentIsExact ? null : limit - spent;
+  const projected = incompleteScan || spent === null || !daysElapsed || !daysInMonth ? null : spent * daysInMonth / daysElapsed;
+  const remaining = incompleteScan || spent === null || !validLimit || !spentIsExact ? null : limit - spent;
   // Allow only floating-point noise at the 90% and 100% thresholds.
   // Rounding the forecast to cents here would hide real sub-cent overages.
   // Cap the margin so even very large budgets keep meaningful differences.
   const forecastTolerance = Math.min(limit * (4 * Number.EPSILON), 1e-9);
   const displayedRemaining = remaining !== null && Math.abs(remaining) <= forecastTolerance ? 0 : remaining;
-  const budgetStatus = spentIsLowerBound ? "Lower bound" : spent !== null && !spentIsExact ? "Review" : spent === null || projected === null || !validLimit
+  const budgetStatus = incompleteScan ? "Scan incomplete" : spentIsLowerBound ? "Lower bound" : spent !== null && !spentIsExact ? "Review" : spent === null || projected === null || !validLimit
     ? "Unavailable"
     : projected > limit + forecastTolerance
       ? "Over budget"
@@ -124,11 +125,11 @@ export function QuotaBudgetView({ quota, quotaError, monthly, monthlyError, budg
               {!validLimit ? <p className="inline-warning">{limit > 0 ? `Enter a monthly budget of at least ${minimumBudget}.` : "Enter a positive monthly budget."}</p> : null}
             </>
           ) : null}
-          {validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit + forecastTolerance ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
+          {!incompleteScan && validLimit && spentIsExact && spent !== null ? <div className={`usage-meter ${spent > limit + forecastTolerance ? "meter-watch" : ""}`} role="progressbar" aria-label="Monthly budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, spent / limit * 100))}><i style={{ width: `${Math.min(100, Math.max(0, spent / limit * 100))}%` }} /></div> : null}
           <dl className="limit-metrics">
-            <div><dt>Spent</dt><dd data-testid="budget-spent">{spentPrefix}{formatCost(spent, monthly?.currency ?? "USD")}</dd></div>
+            <div><dt>{incompleteScan ? "Spend in parsed records" : "Spent"}</dt><dd data-testid="budget-spent">{spentPrefix}{formatCost(spent, monthly?.currency ?? "USD")}</dd></div>
             <div><dt>Remaining</dt><dd data-testid="budget-remaining">{formatCost(displayedRemaining, monthly?.currency ?? "USD")}</dd></div>
-            <div><dt>Month-end forecast</dt><dd>{spentPrefix}{formatCost(projected, monthly?.currency ?? "USD")}</dd></div>
+            <div><dt>Month-end forecast</dt><dd>{projected === null ? "" : spentPrefix}{formatCost(projected, monthly?.currency ?? "USD")}</dd></div>
             <div><dt>Status</dt><dd>{budgetStatus}</dd></div>
           </dl>
           <p className="limit-note">{daysElapsed && daysInMonth ? `${daysElapsed} of ${daysInMonth} days elapsed. ` : null}Unknown costs remain unknown.</p>

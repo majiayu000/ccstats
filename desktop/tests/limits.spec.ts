@@ -107,6 +107,21 @@ test("does not present a lower-bound monthly cost as exact budget spend", { tag:
   await expect(page.getByRole("definition").filter({ hasText: "Lower bound" })).toBeVisible();
 });
 
+test("withholds monthly budget conclusions when the combined scan has malformed records", async ({ page }) => {
+  await injectBridge(page, { qualityWarning: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Limits" }).click();
+
+  const pane = page.getByRole("region", { name: "Monthly budget", exact: true });
+  await expect(pane.getByText("Spend in parsed records", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("budget-spent")).toHaveText("$18.90");
+  await expect(page.getByTestId("budget-remaining")).toHaveText("Unknown");
+  await expect(pane.getByText("Month-end forecast", { exact: true }).locator("..").getByRole("definition")).toHaveText("Unknown");
+  await expect(pane.getByRole("definition").last()).toHaveText("Scan incomplete");
+  await expect(pane.getByRole("progressbar")).toHaveCount(0);
+  await expect(page.getByTestId("quota-used")).toHaveText("25.0%");
+});
+
 test("keeps weekly quota boundaries distinct from rounded forecasts", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");
