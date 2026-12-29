@@ -150,7 +150,7 @@ fn project_entries(
     });
     let mut total = DayStats::default();
     let mut days = BTreeMap::<Date, DayStats>::new();
-    let mut hours = BTreeMap::<String, Stats>::new();
+    let mut hours = HashMap::<String, (jiff::Timestamp, Stats)>::new();
     for entry in &entries {
         let timestamp = entry
             .timestamp
@@ -166,8 +166,15 @@ fn project_entries(
             .add_stats(entry.model.clone(), &stats);
         // The local hour as RFC 3339, e.g. `2026-01-01T10:00:00+08:00`.
         let hour = local.strftime("%Y-%m-%dT%H:00:00%:z").to_string();
-        hours.entry(hour).or_default().add(&stats);
+        let (first, bucket) = hours
+            .entry(hour)
+            .or_insert_with(|| (timestamp, Stats::default()));
+        *first = (*first).min(timestamp);
+        bucket.add(&stats);
     }
+    // Offset-bearing local labels identify buckets, but string order is not instant order.
+    let mut hours: Vec<_> = hours.into_iter().collect();
+    hours.sort_unstable_by_key(|(_, (first, _))| *first);
     let quality = AnalyticsQuality {
         valid_entries: total.stats.records,
         dedup_skipped_entries: skipped,
@@ -204,7 +211,7 @@ fn project_entries(
         },
         hourly: hours
             .into_iter()
-            .map(|(hour, stats)| HourlyUsagePoint {
+            .map(|(hour, (_, stats))| HourlyUsagePoint {
                 hour,
                 tokens: token_breakdown(&stats, cache_read),
                 records: stats.records,
@@ -431,6 +438,49 @@ mod tests {
         assert_eq!(result.hourly[0].tokens.total_tokens, 120);
         assert_eq!(result.available_models, ["gpt-5", "gpt-5-mini"]);
         assert_eq!(result.available_projects, ["/work/app", "/work/app-extra"]);
+    }
+
+    #[test]
+    fn repeated_berlin_hour_is_emitted_in_instant_order() {
+        let options = SummaryOptions {
+            source: UsageSource::Codex,
+            timezone: Some("Europe/Berlin".into()),
+            offline: true,
+            ..SummaryOptions::default()
+        };
+        let context = analysis_context(&options).unwrap();
+        let entries = vec![
+            entry("2026-10-25T01:40:00Z", "gpt-5", "/app", 20),
+            entry("2026-10-25T00:50:00Z", "gpt-5", "/app", 5),
+            entry("2026-10-25T00:10:00Z", "gpt-5", "/app", 7),
+        ];
+        let result = project_entries(
+            entries,
+            0,
+            0,
+            &options,
+            &AnalysisFilter::default(),
+            &context,
+            Projection {
+                cache_read: true,
+                response_timing: true,
+            },
+            "Codex",
+        )
+        .unwrap();
+        let buckets: Vec<_> = result
+            .hourly
+            .iter()
+            .map(|point| (point.hour.as_str(), point.records, point.tokens.total_tokens))
+            .collect();
+        assert_eq!(
+            buckets,
+            [
+                ("2026-10-25T02:00:00+02:00", 2, 12),
+                ("2026-10-25T02:00:00+01:00", 1, 20),
+            ]
+        );
+        assert_eq!(result.history.points[0].tokens.total_tokens, 32);
     }
 
     #[test]
