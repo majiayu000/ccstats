@@ -63,8 +63,11 @@ ccstats writes only operational data needed to make repeated reports reliable:
 - Claude quota snapshots at `<platform data>/ccstats/quota/claude.jsonl`
   (opt-in: written when `statusline` receives Claude Code hook JSON with
   `rate_limits`). Percentages and reset times only;
-- a Grok inference ledger under the ccstats cache directory because Grok may
-  trim its live log in place;
+- a durable Grok inference ledger, when the local data directory can be resolved,
+  at `<platform local data>/ccstats/grok/<source-root-hash>/inference-v1.jsonl`.
+  Each Grok home path has its own ledger. It retains session IDs, project paths,
+  and token counts after Grok trims its live log; clearing the ccstats cache
+  does not clear the ledger when the cache and data directories are separate;
 - desktop machine snapshots under the app data directory. These snapshots
   contain only aggregate source/model token and cost summaries. The optional
   JSON export uses the same aggregate-only payload so users can move it between

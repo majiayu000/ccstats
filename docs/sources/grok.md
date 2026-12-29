@@ -20,7 +20,7 @@ By default, ccstats uses:
 - `~/.grok/sessions/**/updates.jsonl` for complete per-turn token totals
 - `~/.grok/logs/unified.jsonl` for per-inference API-equivalent pricing
 - `~/.grok/sessions/**/summary.json` for model, project, and session metadata
-- the platform application-data directory under `ccstats/grok/` `inference-v1.jsonl` for the durable, deduplicated ledger
+- `<platform local data>/ccstats/grok/<source-root-hash>/inference-v1.jsonl` for the durable, deduplicated ledger; the hash is derived from the Grok home path. If the local data directory cannot be resolved, ccstats reads the live unified log directly instead.
 
 For Grok 4.5 and 4.6, requests below 200k prompt tokens use the short-context
 rates. Requests at or above 200k use the long-context input, cached-input, and
