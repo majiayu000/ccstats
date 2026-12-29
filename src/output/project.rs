@@ -25,6 +25,23 @@ pub(crate) struct ProjectTableOptions<'a> {
     pub(crate) currency: Option<&'a CurrencyConverter>,
 }
 
+/// Preserve descending token order for equal costs, with paths breaking exact ties.
+pub(super) fn compare_project_costs(
+    a: &ProjectStats,
+    a_cost: f64,
+    b: &ProjectStats,
+    b_cost: f64,
+    order: SortOrder,
+) -> std::cmp::Ordering {
+    let cost_order = match order {
+        SortOrder::Asc => compare_cost(a_cost, b_cost),
+        SortOrder::Desc => compare_cost(b_cost, a_cost),
+    };
+    cost_order
+        .then_with(|| b.stats.total_tokens().cmp(&a.stats.total_tokens()))
+        .then_with(|| a.project_path.cmp(&b.project_path))
+}
+
 #[allow(clippy::too_many_lines)]
 pub(crate) fn print_project_table(
     projects: &[ProjectStats],
@@ -40,11 +57,7 @@ pub(crate) fn print_project_table(
 
     let mut sorted_projects = attach_costs(projects, |p| &p.models, pricing_db);
 
-    // Sort by cost (default) or name
-    match order {
-        SortOrder::Asc => sorted_projects.sort_by(|a, b| compare_cost(a.cost, b.cost)),
-        SortOrder::Desc => sorted_projects.sort_by(|a, b| compare_cost(b.cost, a.cost)),
-    }
+    sorted_projects.sort_by(|a, b| compare_project_costs(a.item, a.cost, b.item, b.cost, order));
 
     let mut table = create_styled_table();
 
@@ -264,10 +277,7 @@ pub(crate) fn output_project_json(
 ) -> String {
     let mut sorted_projects = attach_costs(projects, |p| &p.models, pricing_db);
 
-    match order {
-        SortOrder::Asc => sorted_projects.sort_by(|a, b| compare_cost(a.cost, b.cost)),
-        SortOrder::Desc => sorted_projects.sort_by(|a, b| compare_cost(b.cost, a.cost)),
-    }
+    sorted_projects.sort_by(|a, b| compare_project_costs(a.item, a.cost, b.item, b.cost, order));
 
     let output: Vec<serde_json::Value> = sorted_projects
         .iter()
