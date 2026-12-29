@@ -1,6 +1,6 @@
 # ccstats architecture
 
-> **Source of truth for registered sources is** [`src/source/inventory.rs`](../src/source/inventory.rs) (`define_sources!`). That table expands `UsageSource`, canonical names, and boxed constructors. `registry.rs` only looks up those constructors by name/alias. The SDK re-exports the generated `UsageSource` enum — do not keep a second list in `sdk.rs`.
+> **Source of truth for registered sources is** [`src/source/inventory.rs`](../src/source/inventory.rs) (`define_sources!`). That table expands `UsageSource`, canonical names, and boxed constructors. `registry.rs` looks up sources by name or alias and identifies which sources are ready for automatic selection. The SDK re-exports the generated `UsageSource` enum — do not keep a second list in `sdk.rs`.
 >
 > The 2026-09-02 audit is a snapshot. This file wins for inventory, `--source all` token provenance, and Google pricing families after the follow-up PRs landed. Still-open product questions stay in GitHub issues, not here as invented behavior.
 >
@@ -9,7 +9,7 @@
 
 ccstats is a local-first CLI and Rust SDK for token and cost analytics from coding-agent logs. Each product implements `Source`, parses into one `RawEntry` shape, then shares loader, aggregation, pricing, and output.
 
-Default CLI source is `claude` when neither a nested command, `--source`, nor `config.toml` `source` is set. Nested command and `--source` beat the config file. `--source all` is a registry sentinel (not an inventory row) that merges every registered source.
+For an ordinary report such as `daily`, an explicit `--source` overrides `config.toml` `source`. A source implied by a nested command must agree with the selected source. If none is specified, ccstats checks which sources are ready (`Detected` or `Configured`): one selects that source; two or more select `all`. With none ready, `daily` prints doctor diagnostics (`--json` returns diagnostic rows); `statusline` prints a blank line. `--source all` is a registry sentinel (not an inventory row) that merges every registered source.
 
 ## Directory layout
 
