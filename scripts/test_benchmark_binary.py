@@ -65,11 +65,17 @@ class BenchmarkTarget(unittest.TestCase):
                     "executable": str(binary),
                 })
 
-            for target in ("x86_64-unknown-linux-gnu", "host-tuple"):
+            for overrides in (
+                {"CARGO_BUILD_TARGET": "x86_64-unknown-linux-gnu"},
+                {"CARGO_BUILD_TARGET": "host-tuple"},
+                {"CARGO_BUILD_TARGET_DIR": "redirected output"},
+                {"CARGO_BUILD_TARGET_DIR": str(root / "absolute output")},
+                {"CARGO_TARGET_DIR": "one", "CARGO_BUILD_TARGET_DIR": "two"},
+            ):
                 with (
-                    self.subTest(target=target),
+                    self.subTest(overrides=overrides),
                     patch.object(benchmark, "__file__", str(root / "scripts/benchmark.py")),
-                    patch.dict(os.environ, {"CARGO_BUILD_TARGET": target}, clear=True),
+                    patch.dict(os.environ, overrides, clear=True),
                     patch.object(sys, "argv", [
                         "benchmark.py", "--iters", "1", "--warmup", "0", "--json",
                         "--claude-files", "1", "--claude-lines", "2",
