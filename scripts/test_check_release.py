@@ -22,9 +22,12 @@ def fixture(root, version):
     (tauri / "Cargo.toml").write_text(
         crate + f'[dependencies]\nccstats = {{ version = "{version}" }}\n'
     )
-    (tauri / "Cargo.lock").write_text(lock.format("ccstats-desktop"))
-    for path in (tauri / "tauri.conf.json", desktop / "package.json", desktop / "package-lock.json"):
+    (tauri / "Cargo.lock").write_text(lock.format("ccstats") + lock.format("ccstats-desktop"))
+    for path in (tauri / "tauri.conf.json", desktop / "package.json"):
         path.write_text(json.dumps({"version": version}))
+    (desktop / "package-lock.json").write_text(json.dumps({
+        "version": version, "packages": {"": {"version": version}},
+    }))
 
 
 class ReleaseChangelog(unittest.TestCase):
@@ -51,3 +54,32 @@ class ReleaseChangelog(unittest.TestCase):
                     self.assertIn(f"Release metadata validated for v{version}.", result.stdout)
                 else:
                     self.assertIn(f"missing a release section for [{version}]", result.stderr)
+
+    def test_desktop_lock_entries(self):
+        version = "0.14.0"
+        for entry in ("ccstats", "root package"):
+            for stale in ("0.13.0", None):
+                with self.subTest(entry=entry, stale=stale), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    fixture(root, version)
+                    (root / "CHANGELOG.md").write_text("## [0.14.0]\n")
+                    if entry == "ccstats":
+                        path = root / "desktop/src-tauri/Cargo.lock"
+                        block = '[[package]]\nname = "ccstats"\nversion = "0.14.0"\n'
+                        path.write_text(path.read_text().replace(
+                            block, block.replace(version, stale) if stale is not None else ""
+                        ))
+                    else:
+                        path = root / "desktop/package-lock.json"
+                        lock = json.loads(path.read_text())
+                        if stale is None:
+                            del lock["packages"][""]
+                        else:
+                            lock["packages"][""]["version"] = stale
+                        path.write_text(json.dumps(lock))
+                    result = subprocess.run(
+                        ["sh", str(CHECKER)], cwd=root, capture_output=True, text=True,
+                        env={**os.environ, "GITHUB_REF_NAME": f"v{version}"},
+                    )
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn(f"{path.relative_to(root).as_posix()} ({entry})", result.stderr)
