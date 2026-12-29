@@ -8,8 +8,8 @@
 //! 1. `snapshot_history`: least-squares slope over at least
 //!    [`MIN_HISTORY_SAMPLES`] observations of the current reset window that
 //!    span at least [`MIN_HISTORY_SPAN_MINUTES`].
-//! 2. `window_average`: `used_pct / elapsed` since the window start, once at
-//!    least [`MIN_AVERAGE_ELAPSED_MINUTES`] (or 5% of the window) has elapsed.
+//! 2. `window_average`: `used_pct / elapsed` since the window start, once both
+//!    [`MIN_AVERAGE_ELAPSED_MINUTES`] minutes and 5% of the window have elapsed.
 //!
 //! Otherwise the forecast stays empty with a reason. A forecast is always an
 //! estimate and serializes with `"source": "estimated"`.
