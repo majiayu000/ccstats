@@ -75,9 +75,10 @@ struct ResolvedRange {
 
 /// Summarize multiple local token usage ranges while reusing source and pricing work.
 ///
-/// This preserves the ordering of `options.ranges` in `summaries`. Most sources
-/// scan their files once; Grok evaluates each range through the single-range
-/// SDK path so request reconciliation and API-equivalent estimates stay exact.
+/// Summaries follow the order of `options.ranges`. Grok resolves relative ranges
+/// against one observation time and reconciles each range against a shared
+/// snapshot of turn and request records. Discovery and parse error counts from
+/// the shared scan are repeated in each summary; do not add them across ranges.
 ///
 /// # Errors
 ///
