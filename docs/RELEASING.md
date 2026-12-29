@@ -91,7 +91,8 @@ The existing `HOMEBREW_TAP_TOKEN` secret must retain permission to update
    python3 scripts/stage-desktop-artifacts.py --self-test
    ```
 
-4. Create and push the matching tag, for example `v0.5.1` for version `0.5.1`.
+4. Set `TAG` to `v` followed by the release commit's `Cargo.toml` package
+   version. Create and push that tag, then use the same `TAG` below.
 5. Confirm every job in the Release workflow succeeds. The macOS job is
    fail-closed: it requires Developer ID signing, App Store Connect
    notarization of both the `.app` and the DMG, then `stapler validate` and
@@ -103,17 +104,19 @@ Verify the independently published surfaces instead of treating a green
 workflow as sufficient:
 
 ```bash
-cargo search ccstats --limit 1
-gh release view v0.5.1 --repo majiayu000/ccstats
-gh release view v0.5.1 --repo majiayu000/ccstats --json assets --jq '.assets[].name'
+: "${TAG:?Set TAG to the exact v-prefixed release tag first}"
+version="${TAG#v}"
+gh release view "$TAG" --repo majiayu000/ccstats --json tagName,assets --jq '.tagName, .assets[].name'
+curl -fsSL "https://static.crates.io/crates/ccstats/ccstats-${version}.crate" -o /dev/null
 brew update
 brew info majiayu000/tap/ccstats
-cargo binstall ccstats --no-confirm
+cargo binstall "ccstats@=${version}" --no-confirm
 ccstats --version
 ```
 
-Confirm the GitHub Release includes both CLI archives and the five desktop
-installers plus checksums.
+Check the tag name and the CLI archives, five desktop installers and their
+checksums. Compare Homebrew's stable formula version and the version printed by
+`ccstats --version` to `$version`. A different version does not verify this release.
 
 crates.io indexing and Homebrew tap updates can lag briefly. The published
 version, release assets, and formula must all agree before announcing a
