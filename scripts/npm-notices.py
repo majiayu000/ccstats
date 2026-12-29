@@ -52,7 +52,8 @@ def render(project_dir: Path) -> str:
     for path, meta in runtime_packages(project_dir / "package-lock.json"):
         package_dir = project_dir / path
         manifest = json.loads((package_dir / "package.json").read_text(encoding="utf-8"))
-        name = path.split("node_modules/")[-1]
+        # An npm alias is installed under its alias, but its manifest identifies the package.
+        name = manifest.get("name") or path.split("node_modules/")[-1]
         files = license_files(package_dir)
         if not files:
             raise SystemExit(f"no license file found for {name} in {package_dir}")
@@ -74,6 +75,7 @@ def self_test() -> None:
                 "": {"name": "app"},
                 "node_modules/@scope/font": {"version": "1.0.0", "license": "OFL-1.1"},
                 "node_modules/dual": {"version": "2.0.0", "license": "Apache-2.0 OR MIT"},
+                "node_modules/font-alias": {"name": "@scope/real-font", "version": "1.2.3", "license": "OFL-1.1"},
                 "node_modules/tool": {"version": "3.0.0", "dev": True},
             }
         }
@@ -92,11 +94,18 @@ def self_test() -> None:
         (dual / "LICENSE_APACHE-2.0").write_text("Apache text", encoding="utf-8")
         (dual / "LICENSE_MIT").write_text("MIT text", encoding="utf-8")
 
+        alias = root / "node_modules/font-alias"
+        alias.mkdir(parents=True)
+        (alias / "package.json").write_text('{"name":"@scope/real-font"}', encoding="utf-8")
+        (alias / "LICENSE").write_text("Aliased font license text", encoding="utf-8")
+
         output = render(root)
         for expected in (
             "### @scope/font 1.0.0 (OFL-1.1)",
             "https://example.com/font\n",
             "Font license text\n```",
+            "### @scope/real-font 1.2.3 (OFL-1.1)",
+            "Aliased font license text",
             "### dual 2.0.0 (Apache-2.0 OR MIT)",
             "Apache text",
             "MIT text",
