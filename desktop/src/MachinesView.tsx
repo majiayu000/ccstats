@@ -20,6 +20,8 @@ export function MachinesView({ bridge, sources, onDiagnostics }: {
 
   const [rollup, setRollup] = useState<MachineRollup | null>(null);
   const [machineName, setMachineName] = useState("This machine");
+  const nameBytes = new TextEncoder().encode(machineName.trim()).length;
+  const nameTooLong = nameBytes > 128;
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export function MachinesView({ bridge, sources, onDiagnostics }: {
   useEffect(() => { void load(); }, [load]);
 
   async function capture() {
+    if (nameBytes === 0 || nameTooLong) return;
     setWorking(true);
     setError(null);
     try {
@@ -125,7 +128,8 @@ export function MachinesView({ bridge, sources, onDiagnostics }: {
           </article>
         ))}
       </div>
-      <section className="work-pane machine-actions" aria-label="Machine snapshot controls"><label>Local machine name<input value={machineName} maxLength={128} onChange={(event) => setMachineName(event.target.value)} /></label><button type="button" disabled={working || machineName.trim().length === 0} onClick={() => void capture()}>Capture this machine</button><button type="button" disabled={working} onClick={() => void exportBundle()}>Export snapshots</button><label className="file-action">Import snapshots<input type="file" accept="application/json,.json" disabled={working} aria-label="Import machine snapshots" onChange={(event) => void importBundle(event)} /></label></section>
+      <section className="work-pane machine-actions" aria-label="Machine snapshot controls"><label>Local machine name<input value={machineName} maxLength={128} aria-invalid={nameTooLong} aria-describedby={nameTooLong ? "machine-name-length" : undefined} onChange={(event) => setMachineName(event.target.value)} /></label><button type="button" disabled={working || nameBytes === 0 || nameTooLong} onClick={() => void capture()}>Capture this machine</button><button type="button" disabled={working} onClick={() => void exportBundle()}>Export snapshots</button><label className="file-action">Import snapshots<input type="file" accept="application/json,.json" disabled={working} aria-label="Import machine snapshots" onChange={(event) => void importBundle(event)} /></label></section>
+      {nameTooLong && <p id="machine-name-length" className="inline-warning" role="status">Machine name uses {nameBytes} UTF-8 bytes. Use 128 or fewer.</p>}
       <p className="limit-note">Machine costs are combined in canonical USD. Only complete costs backed by recorded, live, or current cached pricing contribute; lower bounds and review-only prices remain unknown.</p>
       {rollup.machines.length === 0 ? <section className="state-pane empty-state"><span aria-hidden="true">○</span><div><h2>No machine snapshots yet.</h2><p>Capture this machine first, then import snapshot files from your other devices.</p></div></section> : <section className="work-pane table-pane machine-table"><div className="table-scroll"><table><thead><tr><th>Machine</th><th>Current ranges</th><th>Captured</th><th>Sources</th><th>Month tokens</th><th>Month cost</th></tr></thead><tbody>{rollup.machines.map((machine) => <tr key={machine.machine_id}><td className="identity-cell">{machine.machine_name}{machine.is_local ? <small>Local</small> : null}</td><td><span className={`diagnostic-status status-${machine.today_current && machine.week_current && machine.month_current ? "detected" : "missing"}`}>T {machine.today_current ? "✓" : "—"} · W {machine.week_current ? "✓" : "—"} · M {machine.month_current ? "✓" : "—"}</span></td><td>{new Date(machine.captured_at_ms).toLocaleString()}</td><td>{machine.source_count}</td><td>{formatTokens(machine.totals.month_tokens)}</td><td className={machine.totals.month_cost === null ? "unknown-cost" : "known-cost"}>{formatCost(machine.totals.month_cost, machine.currency ?? currency)}</td></tr>)}</tbody></table></div></section>}
     </section>

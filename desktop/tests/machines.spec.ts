@@ -46,6 +46,21 @@ test("persists this machine and imports a remote machine rollup", { tag: "@deskt
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("checks the machine name byte limit before capture", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Machines", exact: true }).click();
+  const name = page.getByLabel("Local machine name");
+  const capture = page.getByRole("button", { name: "Capture this machine" });
+  await name.fill("机".repeat(43));
+  await expect(capture).toBeDisabled();
+  await expect(name).toHaveAccessibleDescription("Machine name uses 129 UTF-8 bytes. Use 128 or fewer.");
+  await name.fill("机".repeat(42) + "ab");
+  await expect(capture).toBeEnabled();
+  await capture.click();
+  await expect(page.getByRole("row", { name: /机/ })).toBeVisible();
+});
+
 test("rejects mixed ready/error diagnostics before saving a machine snapshot", { tag: "@desktop-handover" }, async ({ page }) => {
   await injectMixedSources(page);
   await page.goto("/");
