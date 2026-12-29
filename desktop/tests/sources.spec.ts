@@ -256,3 +256,35 @@ for (const view of ["Projects", "History"]) {
     await expect(page.locator(".workspace-content tbody tr")).toHaveCount(0);
   });
 }
+
+test("All Sources clears stale readiness only when discovery itself fails", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const source = page.getByLabel("Usage source");
+  await source.selectOption("all");
+  const summary = page.locator(".sidebar-source > small");
+  await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    const read = bridge.usageOverviews;
+    bridge.sourceDiagnostics = async () => {
+      bridge.sourceDiagnostics = discover;
+      throw new Error("Discovery offline");
+    };
+    bridge.usageOverviews = async () => {
+      bridge.usageOverviews = read;
+      throw new Error("Usage scan failed");
+    };
+    window.__CCSTATS_TEST_CALLS__!.length = 0;
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(page.getByRole("alert")).toContainText("Discovery offline");
+  await expect(summary).toHaveText("2 registered · readiness unknown");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toContainText("Usage scan failed");
+  await expect(summary).toHaveText("2 registered · 1 ready");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("total-tokens")).toHaveText("1,240");
+});
