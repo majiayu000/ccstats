@@ -7,6 +7,10 @@ fn validate_history_floats(history: &UsageHistory) -> Result<(), SdkError> {
         point.cost.is_none_or(f64::is_finite)
             && point.cost_usd.is_none_or(f64::is_finite)
             && point.tokens.cache_hit_rate.is_none_or(f64::is_finite)
+            && point
+                .api_equivalent_cost_coverage
+                .as_ref()
+                .is_none_or(|coverage| coverage.percent.is_finite())
     });
     if valid {
         Ok(())
@@ -164,9 +168,8 @@ mod tests {
         assert_eq!(lines.next(), None);
     }
 
-    #[test]
-    fn history_exports_are_deterministic_and_preserve_unknown_cost() {
-        let history = UsageHistory {
+    fn unknown_cost_history() -> UsageHistory {
+        UsageHistory {
             source: UsageSource::Claude,
             source_name: "claude".to_string(),
             display_name: "Claude Code".to_string(),
@@ -190,8 +193,35 @@ mod tests {
                 dedup_skipped_entries: 1,
                 parse_error_entries: 0,
             },
-        };
+        }
+    }
 
+    #[test]
+    fn history_exports_reject_non_finite_coverage() {
+        let mut history = unknown_cost_history();
+        for percent in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 50.0] {
+            history.points[0].api_equivalent_cost_coverage =
+                Some(crate::sdk::ApiEquivalentCostCoverage {
+                    total_tokens: 10,
+                    priced_tokens: 5,
+                    percent,
+                    complete: false,
+                    cost_is_lower_bound: true,
+                });
+            if percent.is_finite() {
+                let json = history.to_json().unwrap();
+                assert_eq!(serde_json::from_str::<UsageHistory>(&json).unwrap(), history);
+                assert!(history.to_csv().is_ok());
+            } else {
+                assert!(history.to_json().is_err());
+                assert!(history.to_csv().is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn history_exports_are_deterministic_and_preserve_unknown_cost() {
+        let history = unknown_cost_history();
         assert_eq!(history.to_json().unwrap(), history.to_json().unwrap());
         let csv = history.to_csv().unwrap();
         assert!(csv.contains("cost_status"));
