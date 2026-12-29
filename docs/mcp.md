@@ -43,9 +43,13 @@ command.
 
 ## Tools
 
-All tools are read-only. Results are a text content block holding the JSON
-payload; object payloads are also returned as `structuredContent`. Tool
-failures (bad arguments, unavailable source) come back with `isError: true`.
+Successful tool calls return JSON in a text block; object payloads are also
+returned as `structuredContent`. Invalid arguments to a known tool return
+`isError: true`. A valid `get_limits` call can return `isError: false` even
+when provider data is unavailable. For example, without Cursor credentials,
+`source: "cursor"` returns `cursor: null`, an empty `windows` array, and a
+note explaining why. Read `notes` before interpreting missing windows; an
+empty array does not mean zero quota used.
 
 | Tool | Arguments | Result |
 |------|-----------|--------|
