@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { injectBridge } from "./fixtures/overview-bridge";
+import { injectMixedSources } from "./fixtures/mixed-sources";
 
 for (const scenario of ["unconfirmed baseline", "unconfirmed refresh", "clean zero", "quiet day with undated errors"] as const) {
   test(`handles a Live scan with no valid records: ${scenario}`, async ({ page }) => {
@@ -52,5 +53,47 @@ for (const scenario of ["unconfirmed baseline", "unconfirmed refresh", "clean ze
     await expect(total).toHaveText(scenario === "unconfirmed refresh" ? "1,740" : "1,490");
     await expect(delta).toHaveText(zeroBaseline ? "+1,490" : scenario === "unconfirmed refresh" ? "+500" : "+0");
     await expect(page.getByTestId("live-cost-delta")).toHaveText(zeroBaseline ? "+$2.50" : scenario === "unconfirmed refresh" ? "+$1.00" : "+$0.00");
+  });
+}
+
+for (const firstFailedRead of [true, false]) {
+  test(`keeps All Sources Live totals trustworthy when one ledger fails on the ${firstFailedRead ? "first read" : "refresh"}`, async ({ page }) => {
+    await page.clock.install();
+    await injectMixedSources(page);
+    await page.goto("/");
+    await page.getByLabel("Usage source").selectOption("all");
+    await expect(page.getByTestId("total-tokens")).toHaveText("2,480");
+    await page.evaluate((firstFailedRead) => {
+      const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+      const original = bridge.usageOverviews;
+      let reads = 0;
+      bridge.usageOverviews = async (names) => {
+        const rows = await original(names);
+        if (++reads !== (firstFailedRead ? 1 : 2)) return rows;
+        return rows.map((source) => source.source_name !== "codex" ? source : {
+          ...source, summaries: source.summaries.map((row) => !firstFailedRead && row.range !== "today" ? row : {
+            ...row, valid_entries: 0, parse_error_entries: 3, models: [], cost: null, cost_usd: null,
+            tokens: { ...row.tokens, input_tokens: 0, output_tokens: 0, reasoning_tokens: 0, cache_read_tokens: 0, cache_hit_rate: null, total_tokens: 0 },
+          }),
+        });
+      };
+    }, firstFailedRead);
+    await page.getByRole("button", { name: "Live", exact: true }).click();
+    const total = page.getByTestId("live-total-tokens");
+    const delta = page.getByTestId("live-token-delta");
+    if (!firstFailedRead) {
+      await expect(total).toHaveText("2,480");
+      await page.clock.fastForward(15_000);
+    }
+    await expect(page.getByRole("alert")).toContainText("Cannot confirm today's usage for OpenAI Codex");
+    if (firstFailedRead) await expect(total).toHaveCount(0);
+    else {
+      await expect(total).toHaveText("2,480");
+      await expect(delta).toHaveText("+0");
+    }
+    await page.clock.fastForward(15_000);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(total).toHaveText("2,480");
+    await expect(delta).toHaveText("+0");
   });
 }
