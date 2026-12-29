@@ -629,6 +629,15 @@ pub(crate) trait Source: Send + Sync {
     /// Parse a single file into raw entries and diagnostics.
     fn parse_file(&self, path: &Path, timezone: Timezone, debug: bool) -> ParseOutput;
 
+    /// Known record and read error counts; other errors remain unclassified.
+    fn parse_file_with_quality(
+        &self,
+        path: &Path,
+        timezone: Timezone,
+    ) -> (ParseOutput, usize, usize) {
+        (self.parse_file(path, timezone, false), 0, 0)
+    }
+
     fn cache_policy(&self) -> cache::CachePolicy {
         cache::CachePolicy::PerFile
     }

@@ -97,6 +97,14 @@ impl Source for ClaudeSource {
         }
     }
 
+    fn parse_file_with_quality(
+        &self,
+        path: &Path,
+        timezone: Timezone,
+    ) -> (ParseOutput, usize, usize) {
+        super::parser::parse_file_with_quality(path, timezone, false, self.accounting_diagnostics)
+    }
+
     fn find_tool_call_files(&self) -> Vec<PathBuf> {
         find_claude_files()
     }
