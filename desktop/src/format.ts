@@ -13,7 +13,6 @@ export function formatCost(value: number | null, currency: string) {
       style: "currency",
       currency,
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
     }).format(value);
   } catch {
     return "Invalid currency";
