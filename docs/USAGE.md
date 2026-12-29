@@ -22,9 +22,11 @@ from; `ccstats doctor` checks availability without parsing conversations.
 
 No. Usage cost, source-recorded cost, and provider quota are different evidence.
 Missing pricing stays `unknown` / `N/A`, rather than becoming zero.
-`--strict-pricing` disables pricing fallbacks; `--cost-source both` shows the
-local and Claude Code session-cost views where available. Use `ccstats verify`
-for the source-recorded cost comparison.
+`--strict-pricing` disables pricing fallbacks. To see the local estimate alongside
+Claude Code's session cost, use `ccstats statusline --cost-source both` with
+Claude Code's statusline hook JSON on stdin. Daily, weekly, and monthly reports
+ignore `--cost-source`. Use `ccstats verify` to compare estimates with costs
+recorded in source data.
 
 ```sh
 ccstats limits
