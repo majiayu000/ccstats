@@ -69,6 +69,36 @@ test("distinguishes unreadable, sparse and unrequested spike history", async ({ 
   await expect(comparison).not.toContainText("Could not read");
 });
 
+test("qualifies spike comparisons after a partial history read and clears the warning on recovery", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageHistory;
+    let scans = 0;
+    bridge.usageHistory = async (source, range) => {
+      const data = await read(source, range);
+      scans += 1;
+      const points = scans === 2 ? [] : data.points;
+      return { ...data, points, quality: { ...data.quality, valid_entries: points.length, parse_error_entries: scans === 1 ? 1 : scans === 2 ? 1234 : 0 } };
+    };
+  });
+  await page.getByRole("button", { name: "Top consumers" }).click();
+  const comparison = page.getByRole("status", { name: "Usage spike comparison" });
+  await expect(comparison).toContainText("Usage spike detected (available records only)");
+  await expect(comparison).toContainText("History scan: 1 malformed record. Their dates are unknown");
+  await expect(page.getByTestId("anomaly-change")).toHaveText("393.2%");
+  const refresh = page.getByRole("button", { name: "Refresh ledger" });
+  await refresh.click();
+  await expect(comparison).toContainText("Not enough history (available records only)");
+  await expect(comparison).toContainText("History scan: 1,234 malformed records.");
+  await expect(page.getByRole("cell", { name: "ccstats" })).toBeVisible();
+  await refresh.click();
+  await expect(comparison.locator("strong")).toHaveText("Usage spike detected");
+  await expect(comparison).not.toContainText("History scan:");
+});
+
 test("uses the project scan currency without relabeling model costs in Top", async ({ page }) => {
   await injectBridge(page);
   await page.goto("/");

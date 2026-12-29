@@ -71,6 +71,7 @@ export function TopInsightsView({ overview, summary, history, projects, warnings
     ? `Project scan: ${formatTokens(projectErrors)} malformed ${projectErrors === 1 ? "record" : "records"}. ${projectRows.rows.length ? "Project ranking may be incomplete." : "No project rows returned; usage is uncertain."}`
     : null;
   const anomaly = detectUsageAnomaly(history);
+  const historyErrors = history?.quality.parse_error_entries ?? 0;
   return (
     <section className="top-workbench" aria-labelledby="top-title">
       <AnalysisQualityNotice quality={costSummaryQuality(summary)} combinedScan />
@@ -84,8 +85,9 @@ export function TopInsightsView({ overview, summary, history, projects, warnings
         ) : (
           <>
             <div>
-              <strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}</strong>
+              <strong>{anomaly.status === "spike" ? "Usage spike detected" : anomaly.status === "normal" ? "No usage spike" : "Not enough history"}{historyErrors > 0 ? " (available records only)" : ""}</strong>
               {anomaly.date && <p>{anomaly.date}</p>}
+              {historyErrors > 0 && <p>History scan: {formatTokens(historyErrors)} malformed {historyErrors === 1 ? "record" : "records"}. Their dates are unknown; the comparison may be incomplete.</p>}
               <p>{anomaly.status === "insufficient" ? "This comparison needs four complete days with usage." : "Days without usage are excluded."}</p>
             </div>
             <dl>
