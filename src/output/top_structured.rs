@@ -9,6 +9,10 @@ use crate::output::top::{
 };
 use crate::pricing::{CurrencyConverter, PricingSource};
 
+fn rounded_share_percent(share: f64) -> f64 {
+    (share * 100.0).round() / 100.0
+}
+
 /// JSON output. Always includes share, basis, and full stats so downstream
 /// tooling does not have to recompute them.
 pub(crate) fn output_top_json(
@@ -43,7 +47,7 @@ pub(crate) fn output_top_json(
                 ),
                 "reasoning_tokens": row.stats.reasoning_tokens,
                 "total_tokens": row.stats.total_tokens(),
-                "share_percent": (share * 100.0).round() / 100.0,
+                "share_percent": rounded_share_percent(share),
             });
             if show_cost {
                 obj["cost_usd"] = if row.cost.is_nan() {
@@ -146,7 +150,7 @@ pub(crate) fn output_top_csv(
             cache_hit_rate_csv_value(row.stats.cache_hit_rate(supports_cache_read)),
             row.stats.reasoning_tokens,
             row.stats.total_tokens(),
-            share,
+            rounded_share_percent(share),
         );
         if show_cost {
             if row.cost.is_nan() {
