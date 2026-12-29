@@ -69,14 +69,14 @@ function ModelTable({ summary }: { summary: CostSummary }) {
       </header>
       <div className="table-scroll">
         <table>
-          <thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Cache</th><th>Total</th><th>Cost</th></tr></thead>
+          <thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Cache read + write</th><th>Total</th><th>Cost</th></tr></thead>
           <tbody>
             {summary.models.map((model) => (
               <tr key={model.model}>
                 <td className="identity-cell">{model.model}</td>
                 <td>{formatTokens(model.tokens.input_tokens)}</td>
                 <td>{formatTokens(model.tokens.output_tokens)}</td>
-                <td>{formatTokens(model.tokens.cache_read_tokens)}</td>
+                <td>{formatTokens(model.tokens.cache_read_tokens + model.tokens.cache_creation_tokens)}</td>
                 <td>{formatTokens(model.tokens.total_tokens)}</td>
                 <td className={hasExactCost(summary) && hasExactCost(model) ? "known-cost" : "unknown-cost"}>{displayedCost(summary, model)}</td>
               </tr>

@@ -252,3 +252,30 @@ test("cost evidence keeps partial pricing coverage distinct from exact endpoints
   await page.getByRole("button", { name: "This month" }).click();
   await expect(coverage).toHaveText("100.0%");
 });
+
+test("counts cache reads and writes once in the model table", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  const table = page.getByRole("region", { name: "Models", exact: true });
+  const cacheCell = table.getByRole("row", { name: /claude-sonnet-4-6/ }).getByRole("cell").nth(3);
+  await expect(cacheCell).toHaveText("100");
+
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.usageOverview;
+    bridge.usageOverview = async (source) => {
+      const result = await read(source);
+      for (const summary of result.summaries) {
+        for (const tokens of [summary.tokens, summary.models[0].tokens]) {
+          tokens.input_tokens -= 500;
+          tokens.cache_creation_tokens = 500;
+          tokens.cache_creation_1h_tokens = 250;
+        }
+      }
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Refresh ledger" }).click();
+  await expect(cacheCell).toHaveText("600");
+  await expect(table.getByRole("columnheader", { name: "Cache read + write" })).toBeVisible();
+});
