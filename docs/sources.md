@@ -142,7 +142,12 @@ Supported keys:
 | Hermes Agent | `HERMES_HOME` | Hermes home containing `state.db` | `~/.hermes/state.db` |
 | Reasonix | `REASONIX_STATE_HOME`, then `REASONIX_HOME` | Reasonix state root containing `stats/` | `~/.reasonix` |
 | Vercel Fx | `HOME` | Home containing the `.fx` profile ledger and recovery registry | `~/.fx` |
+| Unsloth Studio | `UNSLOTH_STUDIO_HOME`, then `STUDIO_HOME` | Studio directory containing `studio.db`, not the database file | `~/.unsloth/studio` |
 | DeepSeek Harness | `DSH_HOME` | DSH root containing `sessions/`; relative paths resolve from the current directory and `~` is expanded | `~/.dsh` |
+
+For Unsloth Studio, blank overrides are skipped. Once a root is selected,
+ccstats checks only its `studio.db`. A missing database does not trigger a
+retry with the other override or the default directory.
 
 Cline also recognizes `CLINE_DATA_DIR` and `CLINE_DIR`. Roo Code and Kilo Code
 currently use their standard local directories. Senpi `settings.json` /
