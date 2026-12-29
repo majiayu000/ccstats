@@ -96,7 +96,10 @@ export default function App() {
   const readOverview = useCallback(async (source: string) => {
     if (source !== "all") return bridge.usageOverview(source);
     const request = requestId.current;
-    const findings = await bridge.sourceDiagnostics();
+    const findings = await bridge.sourceDiagnostics().catch((discoveryError: unknown) => {
+      if (request === requestId.current) setDiagnostics(null);
+      throw discoveryError;
+    });
     // Top can change periods before discovery finishes; don't refresh readiness or scan stale sources.
     if (request !== requestId.current) return null;
     setDiagnostics(findings);
