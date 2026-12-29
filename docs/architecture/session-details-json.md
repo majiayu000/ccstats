@@ -19,6 +19,7 @@ The schema has this structure:
   "dedup_skipped_entries": 0,
   "sessions": [{
     "session_id": "full-native-id",
+    "source_paths": ["/example/archive/session.jsonl"],
     "project_path": "/work",
     "first_timestamp": "2026-09-24T10:00:00Z",
     "last_timestamp": "2026-09-24T10:00:00Z",
@@ -49,7 +50,7 @@ Usage comes from the same source reader, deduplication, date filter, model norma
 
 `first_timestamp` and `last_timestamp` bound selected usage, not the full lifetime of the transcript. Day selection uses usage timestamps in the requested timezone. The prompt comes from the first nonempty text block of the first user message with text, across the whole file, so attribution survives midnight. It is null when absent. Exact native `cwd` is preferred; the ordinary source project path is used when absent. `is_subagent` uses a `subagents` path component or native Codex subagent origin. Claude sidechain messages inside a main transcript do not independently reclassify its file.
 
-Metadata is projected through agent-sessions; ccstats does not add another native JSON parser. Scanning stops once a prompt and cwd are known. Metadata is not stored in the usage cache. Sessions remain file-scoped even when native IDs collide. Consumers should scope IDs with source/workdir when combining exports.
+Metadata is projected through agent-sessions; ccstats does not add another native JSON parser. Scanning stops once a prompt and cwd are known. Metadata is not stored in the usage cache. Sessions remain file-scoped even when native IDs collide. `source_paths` is an array; each row currently contains the path of its backing transcript file. Within an export, use that file path to distinguish rows even if their source, workdir and native ID match. A path is local to the originating machine and can change if the file moves. Before sharing, redact `source_paths` as well as `project_path`, `session_id` and `first_user_prompt` if the recipient does not need them.
 
 `--details-workdir PATH` is repeatable and limits files before usage parsing. `--details-exclude-subagents` excludes child sessions before their errors are collected. Both require `--details`. Recoverable native cwd takes priority and must match exactly. Identity is recovered through the shared tolerant projection, independently of usage/timestamp validity. Only when no cwd can be recovered does Claude fall back to its original directory slug. That legacy encoding is lossy: `/a/b` and `/a-b` both map to `-a-b`, so exact project isolation cannot be guaranteed for records without cwd. Codex selection uses the shared metadata reader. Unrelated project files and excluded subagents cannot contribute parsing failures to a scoped report. Damage in selected files still contributes errors. The cache partition includes canonical sorted/deduplicated workdirs and the exclusion policy.
 
