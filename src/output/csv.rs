@@ -5,9 +5,10 @@ use super::session::compare_session_last_timestamp;
 use crate::cli::SortOrder;
 use crate::core::{BlockStats, DataQuality, DayStats, ProjectStats, SessionStats};
 use crate::output::budget::{MonthlyBudgetOptions, MonthlyBudgetReport, monthly_budget_reports};
-use crate::output::format::{cache_hit_rate_csv_value, compare_cost, csv_escape};
+use crate::output::format::{cache_hit_rate_csv_value, csv_escape};
 use crate::output::period::{Period, aggregate_day_stats_by_period};
 use crate::output::pricing_meta;
+use crate::output::project::compare_project_costs;
 use crate::pricing::{
     CostDisplayMode, CurrencyConverter, PricingDb, PricingSource, calculate_display_cost,
     calculate_estimated_proxy_cost, model_cost_kind, pricing_source_for_model_maps,
@@ -461,20 +462,15 @@ pub(crate) fn output_project_csv(
     currency: Option<&CurrencyConverter>,
 ) -> String {
     let mut sorted: Vec<_> = projects.iter().collect();
-    match order {
-        SortOrder::Asc => sorted.sort_by(|a, b| {
-            compare_cost(
-                sum_model_costs(&a.models, pricing_db),
-                sum_model_costs(&b.models, pricing_db),
-            )
-        }),
-        SortOrder::Desc => sorted.sort_by(|a, b| {
-            compare_cost(
-                sum_model_costs(&b.models, pricing_db),
-                sum_model_costs(&a.models, pricing_db),
-            )
-        }),
-    }
+    sorted.sort_by(|a, b| {
+        compare_project_costs(
+            a,
+            sum_model_costs(&a.models, pricing_db),
+            b,
+            sum_model_costs(&b.models, pricing_db),
+            order,
+        )
+    });
 
     let mut out = String::new();
     let include_cost_kind = show_cost
