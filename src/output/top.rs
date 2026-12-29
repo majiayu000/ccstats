@@ -700,12 +700,12 @@ mod tests {
     }
 
     #[test]
-    fn json_share_basis_falls_back_to_tokens() {
+    fn structured_share_falls_back_to_tokens_and_agrees_at_rounding_ties() {
         let rows = vec![
             TopRow {
                 name: "a".into(),
                 count: 1,
-                stats: stats_of(100, 0, 1),
+                stats: stats_of(1, 0, 1),
                 cost: f64::NAN,
                 estimated_cost: 0.0,
                 cost_kind: CostKind::Real,
@@ -716,7 +716,7 @@ mod tests {
             TopRow {
                 name: "b".into(),
                 count: 1,
-                stats: stats_of(300, 0, 1),
+                stats: stats_of(31, 0, 1),
                 cost: f64::NAN,
                 estimated_cost: 0.0,
                 cost_kind: CostKind::Real,
@@ -728,6 +728,23 @@ mod tests {
         let json = output_top_json(&rows, TopDimension::Model, 10, true, true, None);
         let val: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(val["share_basis"], "tokens");
+        let csv = output_top_csv(&rows, TopDimension::Model, 10, true, true, None);
+        let share_column = csv
+            .lines()
+            .next()
+            .unwrap()
+            .split(',')
+            .position(|c| c == "share_percent")
+            .unwrap();
+        let csv_share = csv
+            .lines()
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .nth(share_column)
+            .unwrap();
+        assert_eq!(csv_share, "3.13");
+        assert_eq!(val["entries"][0]["share_percent"], 3.13);
         // cost_usd should be JSON null for NaN
         assert!(val["entries"][0]["cost_usd"].is_null());
     }
