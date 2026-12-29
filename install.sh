@@ -63,6 +63,11 @@ detect_platform() {
         *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
     esac
 
+    if [ "$arch-$os" = "aarch64-pc-windows-msvc" ]; then
+        echo "No prebuilt ccstats CLI is published for Windows ARM64." >&2
+        exit 1
+    fi
+
     echo "${arch}-${os}"
 }
 
