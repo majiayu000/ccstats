@@ -54,13 +54,13 @@ detect_platform() {
         darwin) os="apple-darwin" ;;
         linux) os="unknown-linux-gnu" ;;
         mingw*|msys*|cygwin*) os="pc-windows-msvc" ;;
-        *) echo "Unsupported OS: $os"; exit 1 ;;
+        *) echo "Unsupported OS: $os" >&2; exit 1 ;;
     esac
 
     case "$arch" in
         x86_64|amd64) arch="x86_64" ;;
         arm64|aarch64) arch="aarch64" ;;
-        *) echo "Unsupported architecture: $arch"; exit 1 ;;
+        *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
     esac
 
     echo "${arch}-${os}"
