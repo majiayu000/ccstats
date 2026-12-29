@@ -59,6 +59,48 @@ test("keeps a missing project path selectable and distinct from a named project"
   await expect(rows.locator("td:nth-child(4)")).toHaveText(["96.8%", "3.2%"]);
 });
 
+test("keeps manual titles and pending edits scoped to the selected project", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const data = await read(source, range);
+      const first = data.projects[0];
+      const path = "/work/second";
+      data.projects.push({
+        ...first, project_name: "second", project_path: path,
+        sessions: first.sessions.map((session) => ({ ...session, project_path: path })),
+      });
+      return data;
+    };
+    localStorage.setItem('ccstats.session-title:["claude","session-abc123"]', "Legacy title");
+  });
+
+  await openSession(page);
+  const title = page.locator(".session-title-text");
+  const rename = page.getByRole("button", { name: "Rename session session-abc123" });
+  const input = page.getByLabel("Session title", { exact: true });
+  const first = page.getByRole("button", { name: "ccstats", exact: true });
+  const second = page.getByRole("button", { name: "second", exact: true });
+  await expect(title).toHaveText("Legacy title");
+  await rename.click();
+  await input.fill("First project only");
+  await page.getByRole("button", { name: "Save title" }).click();
+  await rename.click();
+  await input.fill("Unsubmitted draft");
+  await second.click();
+  await expect(input).toHaveCount(0);
+  await expect(title).toHaveText("Legacy title");
+  await page.getByRole("button", { name: "Use source title" }).click();
+  await expect(title).toHaveText("完善用量聚合");
+  await first.click();
+  await expect(title).toHaveText("First project only");
+  await second.click();
+  await expect(title).toHaveText("完善用量聚合");
+});
+
 async function openSession(page: Page) {
   await page.getByRole("button", { name: "Projects", exact: true }).click();
   await page.getByRole("button", { name: "ccstats", exact: true }).click();
