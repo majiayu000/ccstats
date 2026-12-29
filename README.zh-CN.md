@@ -72,7 +72,7 @@ codex mcp add ccstats -- ccstats mcp --offline
 | 当前官方额度 | Claude Code `/usage` 是官方来源；ccstats 展示已采集的快照 |
 | 会话和 5 小时窗口用量 | `ccstats session` 按会话汇总，`ccstats blocks` 根据本地活动估算 5 小时窗口 |
 | 把 cache、子 agent、压缩、版本放在一起 | `diagnose` 展示本地证据与样本数，不能解释未公开的订阅计费 |
-| 菜单栏界面 | 单独的 [QuotaBar](https://github.com/majiayu000/quotabar)；旧 ccstats desktop 已停止发布 |
+| 菜单栏界面 | 使用独立的 [QuotaBar](https://github.com/majiayu000/quotabar)。ccstats 桌面版在[功能交接验收](docs/desktop-handover.md)前仍受维护；[v0.14.0 发布页](https://github.com/majiayu000/ccstats/releases/tag/v0.14.0)提供 macOS、Windows 和 Linux 安装包。 |
 
 诊断不会输出 prompt、回答正文、凭证或原始文件路径，但会话 ID 仍需脱敏。
 `session --json --details` 是另一个显式导出功能，会包含首条 prompt，分享前
