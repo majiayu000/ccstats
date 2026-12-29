@@ -70,8 +70,18 @@ Versions are ordered by first observed usage
 within each cohort, rather than treating version text as semantic-version order.
 Unknown endpoints, unknown versions, missing writes, mixed-cohort turns, and
 turns crossing the analysis range are excluded. The whole-file turn start is
-retained before date filtering, so an old prefix cannot become a new full turn. Zero medians have no percentage
-ratio. Each row reports complete turns **and** assistant-message counts.
+retained before date filtering, so an old prefix cannot become a new full turn.
+
+Version rows use the continuous interval from `baseline_start` (inclusive) to
+`end` (exclusive), not just the selected window or the active baseline slices.
+For example, a completed turn from yesterday evening can appear in a morning
+`--window today --versions` report even though it is outside yesterday's
+same-time-of-day baseline slice.
+
+Each row reports complete turns **and** assistant-message counts. With a
+comparable previous version, a zero previous median makes `change_pct` null.
+A positive previous median followed by zero yields −100%; with at least 100
+qualifying turns on each side this is an observed change, not proof of causation.
 
 A turn starts at an explicit non-meta, non-compaction-summary user prompt.
 Tool-result-only user records do not start turns. A completion stop reason
