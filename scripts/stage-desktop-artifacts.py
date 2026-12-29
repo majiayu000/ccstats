@@ -48,6 +48,8 @@ def stage(search_root: Path, output_dir: Path, target: str) -> Path:
             f"expected exactly one installer under {search_root}, found: {names}"
         )
     source = installers[0]
+    if source.stat().st_size == 0:
+        raise SystemExit(f"empty installer: {source}")
     suffix = canonical_suffix(source)
     for platform, expected in (
         ("-apple-darwin", ".dmg"),
@@ -104,6 +106,22 @@ def self_test() -> None:
             raise SystemExit("Linux staging accepted an MSI")
         if output.exists():
             raise SystemExit("mismatched installer created output")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bundle = root / "bundle"
+        bundle.mkdir()
+        source = bundle / "empty.AppImage"
+        source.touch()
+        output = root / "staged"
+        try:
+            stage(bundle, output, "x86_64-unknown-linux-gnu")
+        except SystemExit as error:
+            if str(error) != f"empty installer: {source}":
+                raise
+        else:
+            raise SystemExit("staged an empty installer")
+        if output.exists():
+            raise SystemExit("empty installer created output")
     print("stage-desktop-artifacts self-test passed")
 
 
