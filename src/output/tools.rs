@@ -6,7 +6,7 @@ use comfy_table::CellAlignment;
 
 use crate::core::ToolSummary;
 
-use super::format::{create_styled_table, header_cell, right_cell};
+use super::format::{create_styled_table, csv_escape, header_cell, right_cell};
 
 /// Print tool usage as a table
 pub(crate) fn print_tools_table(summary: &ToolSummary, use_color: bool) {
@@ -82,7 +82,7 @@ pub(crate) fn output_tools_csv(summary: &ToolSummary) -> String {
         } else {
             0.0
         };
-        let _ = writeln!(out, "{},{},{pct:.1}", tool.name, tool.calls);
+        let _ = writeln!(out, "{},{},{pct:.1}", csv_escape(&tool.name), tool.calls);
     }
     let _ = writeln!(out, "Total,{},100.0", summary.total);
     out
@@ -143,6 +143,22 @@ mod tests {
         assert_eq!(lines[0], "tool,calls,percentage");
         assert!(lines[1].starts_with("Read,100,"));
         assert!(lines[4].starts_with("Total,175,"));
+    }
+
+    #[test]
+    fn csv_quotes_tool_names_with_delimiters() {
+        let summary = ToolSummary {
+            tools: vec![ToolStats {
+                name: "read,\"part\"\r\nnext".to_string(),
+                calls: 1,
+            }],
+            total: 1,
+        };
+
+        assert_eq!(
+            output_tools_csv(&summary),
+            "tool,calls,percentage\n\"read,\"\"part\"\"\r\nnext\",1,100.0\nTotal,1,100.0\n"
+        );
     }
 
     #[test]
