@@ -70,7 +70,8 @@ pub(crate) enum Commands {
         /// Print one frame and exit
         #[arg(long)]
         once: bool,
-        /// With `--once`, exit 1 when any official window is at least this percent used
+        /// With `--once`, exit 1 when an official window reaches this positive threshold.
+        /// A zero threshold disables this warning exit; JSON `hot` still reflects the threshold.
         #[arg(long, default_value_t = 80.0)]
         warn_pct: f64,
     },
