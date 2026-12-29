@@ -471,7 +471,13 @@ mod tests {
         let buckets: Vec<_> = result
             .hourly
             .iter()
-            .map(|point| (point.hour.as_str(), point.records, point.tokens.total_tokens))
+            .map(|point| {
+                (
+                    point.hour.as_str(),
+                    point.records,
+                    point.tokens.total_tokens,
+                )
+            })
             .collect();
         assert_eq!(
             buckets,
