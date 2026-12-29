@@ -37,8 +37,9 @@ carries a `forecast` object. The SDK exposes the same type as
 - `basis`: `snapshot_history` is a least-squares slope over at least 3
   observations of the current reset window that cover at least 15 minutes.
   Its confidence is `medium`. `window_average` is `used_pct` divided by the
-  time since the window started, used only after 15 minutes or 5% of the
-  window. Its confidence is `low`.
+  time since the window started. It requires at least 15 minutes and at least
+  5% of the window to have elapsed (8 h 24 min for a seven-day window).
+  Its confidence is `low`.
 - Data per provider: Claude uses opt-in statusline quota snapshots. Codex uses
   the newest weekly snapshot of each recent session file. Cursor has no saved
   history, so it uses the billing-cycle average.
