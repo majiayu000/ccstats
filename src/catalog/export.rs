@@ -210,7 +210,10 @@ mod tests {
                 });
             if percent.is_finite() {
                 let json = history.to_json().unwrap();
-                assert_eq!(serde_json::from_str::<UsageHistory>(&json).unwrap(), history);
+                assert_eq!(
+                    serde_json::from_str::<UsageHistory>(&json).unwrap(),
+                    history
+                );
                 assert!(history.to_csv().is_ok());
             } else {
                 assert!(history.to_json().is_err());
