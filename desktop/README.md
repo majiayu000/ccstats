@@ -13,7 +13,7 @@ actual GitHub Release. From-source use remains available while handover is pendi
 
 ## Prerequisites
 
-Node.js 20.19+ (or 22.12+), Rust 1.88+, and the platform prerequisites for
+Node.js 20.19+ (or 22.12+), Rust 1.89+, and the platform prerequisites for
 [Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
 ## Development
