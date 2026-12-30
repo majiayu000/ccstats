@@ -53,11 +53,15 @@ pub(crate) fn aggregate_day_stats_by_period(
 
         for (model, model_stats) in &stats.models {
             entry.stats.add(model_stats);
-            entry
-                .models
-                .entry(model.clone())
-                .or_default()
-                .add(model_stats);
+            if let Some(existing) = entry.models.get_mut(model.as_str()) {
+                existing.add(model_stats);
+            } else {
+                entry
+                    .models
+                    .entry(model.clone())
+                    .or_default()
+                    .add(model_stats);
+            }
         }
     }
 
@@ -81,6 +85,62 @@ mod tests {
             ds.add_stats(model.to_string(), &stats);
         }
         ds
+    }
+
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    struct ModelAllocationCounter;
+
+    const MODEL_LEN: usize = 73;
+    thread_local! {
+        static MODEL_ALLOCS: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    // SAFETY: All allocations and deallocations use the original System layout.
+    unsafe impl GlobalAlloc for ModelAllocationCounter {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if layout.size() == MODEL_LEN {
+                let _ = MODEL_ALLOCS.try_with(|count| {
+                    if let Some(n) = count.get() {
+                        count.set(Some(n + 1));
+                    }
+                });
+            }
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(ptr, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static TEST_ALLOCATOR: ModelAllocationCounter = ModelAllocationCounter;
+
+    #[test]
+    fn monthly_repeated_model_names_allocate_once_per_distinct_model() {
+        let names: Vec<String> = (0..32)
+            .map(|i| format!("{i:02}-{}", "a".repeat(70)))
+            .collect();
+        let mut days = HashMap::new();
+        for d in 1..=28 {
+            let values: Vec<(&str, i64)> = names.iter().map(|n| (n.as_str(), 10)).collect();
+            days.insert(format!("2025-02-{d:02}"), make_day_stats(&values));
+        }
+        MODEL_ALLOCS.with(|count| count.set(Some(0)));
+        let monthly = aggregate_day_stats_by_period(&days, Period::Month);
+        let allocs = MODEL_ALLOCS.with(|count| count.replace(None).unwrap());
+        println!("model-sized allocations: {allocs}");
+        assert_eq!(monthly.len(), 1);
+        let result = &monthly["2025-02"];
+        assert_eq!(result.stats.input_tokens, 32 * 28 * 10);
+        assert_eq!(result.models.len(), 32);
+        for name in &names {
+            assert_eq!(result.models[name].input_tokens, 280);
+            assert_eq!(result.models[name].output_tokens, 140);
+            assert_eq!(result.models[name].count, 28);
+        }
+        assert_eq!(allocs, 32);
     }
 
     #[test]
