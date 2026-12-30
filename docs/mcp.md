@@ -83,7 +83,8 @@ printf '%s\n' \
 Example only; check the [Claude Code hooks reference](https://code.claude.com/docs/en/hooks)
 for your version. A `SessionStart` hook's plain-text stdout is added to
 Claude's context, so the agent sees the warning before the first prompt. This
-script prints nothing when every official window is below the threshold.
+script warns only on official windows marked fresh. A stale snapshot can retain a
+high percentage after it stops describing the current window.
 
 `~/.claude/hooks/ccstats-limits.sh`:
 
@@ -93,7 +94,7 @@ script prints nothing when every official window is below the threshold.
 threshold="${CCSTATS_WARN_PCT:-80}"
 ccstats limits --json --offline 2>/dev/null | jq -r --argjson t "$threshold" '
   .windows[]
-  | select(.source == "official" and .used_pct != null and .used_pct >= $t)
+  | select(.source == "official" and .stale == false and .used_pct != null and .used_pct >= $t)
   | "ccstats: \(.provider) \(.window) window is \(.used_pct)% used (resets \(.resets_at // "unknown")). Avoid starting long tasks."
 '
 ```
@@ -115,5 +116,6 @@ ccstats limits --json --offline 2>/dev/null | jq -r --argjson t "$threshold" '
 ```
 
 The same script works as a `UserPromptSubmit` hook to re-check on every prompt.
-Without `jq`, `ccstats watch --once --warn-pct 80` exits 1 when an official
-window is at least 80% used.
+Without `jq`, `ccstats watch --once --warn-pct 80` also checks official
+windows but can exit 1 for a stale reading. Check the `stale` label before
+acting on that warning.
