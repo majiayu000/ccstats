@@ -9,7 +9,7 @@ const MAX_BUNDLE_BYTES = 10 * 1024 * 1024;
 export function MachinesView({ bridge, sources, onDiagnostics }: {
   bridge: DesktopBridge;
   sources: SourceDescriptor[];
-  onDiagnostics: (rows: SourceDiagnosticDescriptor[]) => void;
+  onDiagnostics: (rows: SourceDiagnosticDescriptor[] | null) => void;
 }) {
   // A capture may finish after navigation. Its discovery must not replace newer sidebar data.
   const mounted = useRef(false);
@@ -47,7 +47,10 @@ export function MachinesView({ bridge, sources, onDiagnostics }: {
     setWorking(true);
     setError(null);
     try {
-      const findings = await bridge.sourceDiagnostics();
+      const findings = await bridge.sourceDiagnostics().catch((discoveryError: unknown) => {
+        if (mounted.current) onDiagnostics(null);
+        throw discoveryError;
+      });
       if (mounted.current) onDiagnostics(findings);
       const names = readySourcesForAggregation(sources, findings);
       if (names.length === 0) throw new Error("No registered sources are available to capture.");

@@ -205,3 +205,35 @@ test("protects a saved machine snapshot when one source has only scan errors", a
   await expect(month).toHaveText("24,900");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("machine capture distinguishes a failed discovery from a failed usage scan", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Machines", exact: true }).click();
+  const capture = page.getByRole("button", { name: "Capture this machine" });
+  const sidebar = page.locator(".sidebar-source small");
+  await expect(sidebar).toHaveText("2 registered · 1 ready");
+  await capture.click();
+  await expect(page.getByTestId("machines-month")).toHaveText("24,900");
+  const saved = await page.evaluate(() => window.__CCSTATS_TEST_BRIDGE__!.exportMachineBundle());
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const discover = bridge.sourceDiagnostics;
+    bridge.sourceDiagnostics = async () => {
+      bridge.sourceDiagnostics = discover;
+      throw new Error("discovery interrupted");
+    };
+    const scan = bridge.usageOverviews;
+    bridge.usageOverviews = async () => {
+      bridge.usageOverviews = scan;
+      throw new Error("scan interrupted");
+    };
+  });
+  await capture.click();
+  await expect(page.getByRole("alert")).toHaveText("discovery interrupted");
+  await expect(sidebar).toHaveText("2 registered · readiness unknown");
+  await capture.click();
+  await expect(page.getByRole("alert")).toHaveText("scan interrupted");
+  await expect(sidebar).toHaveText("2 registered · 1 ready");
+  expect(await page.evaluate(() => window.__CCSTATS_TEST_BRIDGE__!.exportMachineBundle())).toBe(saved);
+});
