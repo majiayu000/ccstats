@@ -323,3 +323,36 @@ test("keeps review amounts visible without using them for consumer rankings", as
   await page.getByRole("button", { name: "This month" }).click();
   await expect(pane("Sources").locator("td.known-cost")).toHaveText("$18.90");
 });
+
+test("Top distinguishes a missing share denominator from a zero share", async ({ page }) => {
+  await injectBridge(page);
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const read = bridge.projectDrilldown;
+    bridge.projectDrilldown = async (source, range) => {
+      const report = await read(source, range);
+      const base = report.projects[0];
+      const projects = Array.from({ length: 7 }, (_, i) => {
+        const total = range === "this_week" && i === 0 ? 10 : 0;
+        return {
+          ...base, project_name: "p" + i, project_path: "/p" + i,
+          metrics: { ...base.metrics, cost: null, cost_usd: null,
+            tokens: { input_tokens: total, output_tokens: 0, reasoning_tokens: 0,
+              cache_creation_tokens: 0, cache_creation_1h_tokens: 0, cache_read_tokens: 0,
+              reported_total_adjustment: 0, cache_hit_rate: null, total_tokens: total } },
+        };
+      });
+      return { ...report, projects };
+    };
+  });
+  await page.getByRole("button", { name: "Top consumers", exact: true }).click();
+  const pane = page.locator(".consumer-pane").filter({ has: page.getByRole("heading", { name: "Projects", exact: true }) });
+  const shares = pane.locator("tbody tr td:nth-child(4)");
+  await expect(pane).toContainText("Showing 5 of 7. Share unavailable: the ranked rows have no recorded tokens.");
+  await expect(shares).toHaveText(["—", "—", "—", "—", "—"]);
+  await page.getByRole("button", { name: "This week" }).click();
+  await expect(pane).toContainText("Showing 5 of 7. Shares use tokens across all ranked rows.");
+  await expect(shares).toHaveText(["100.0%", "0.0%", "0.0%", "0.0%", "0.0%"]);
+});

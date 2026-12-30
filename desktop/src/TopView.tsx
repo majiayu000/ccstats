@@ -20,11 +20,15 @@ function consumerAmount(row: RankedConsumer, currency: string) {
 
 function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }: { title: string; rows: RankedConsumer[]; totalRows: number; currency: string; incomplete?: boolean }) {
   if (rows.length === 0) return null;
+  // Cost ranking requires positive cost; otherwise the first row has the most tokens.
+  const hasDenominator = rows[0].share_basis === "cost" || rows[0].tokens > 0;
   return (
     <section className="work-pane table-pane consumer-pane">
-      <header className="pane-heading"><div><h3>{title}</h3><p>{rows.length < totalRows
-        ? `Showing ${formatTokens(rows.length)} of ${formatTokens(totalRows)}. Shares use ${rows[0].share_basis} across ${incomplete ? "available project data" : "all ranked rows"}.`
-        : `Share uses ${rows[0].share_basis} across ${incomplete ? "available project data" : "this complete ranking"}.`}</p>
+      <header className="pane-heading"><div><h3>{title}</h3><p>{rows.length < totalRows && `Showing ${formatTokens(rows.length)} of ${formatTokens(totalRows)}. `}{!hasDenominator
+        ? "Share unavailable: the ranked rows have no recorded tokens."
+        : rows.length < totalRows
+          ? `Shares use ${rows[0].share_basis} across ${incomplete ? "available project data" : "all ranked rows"}.`
+          : `Share uses ${rows[0].share_basis} across ${incomplete ? "available project data" : "this complete ranking"}.`}</p>
         {rows.some((row) => row.reviewCost) && <p>Amounts marked ≈ (review) or ≥ (lower bound) do not determine rank.</p>}</div></header>
       <div className="table-scroll"><table>
         <thead><tr><th>#</th><th>Consumer</th><th>Tokens</th><th>Share</th><th>Cost</th></tr></thead>
@@ -34,7 +38,7 @@ function ConsumerTable({ title, rows, totalRows, currency, incomplete = false }:
               <td>{row.rank}</td>
               <td className="identity-cell">{row.projectPath === undefined ? row.name : projectLabel(row.name, row.projectPath)}</td>
               <td>{formatTokens(row.tokens)}</td>
-              <td>{percentLabel(row.share)}%</td>
+              <td>{hasDenominator ? `${percentLabel(row.share)}%` : "—"}</td>
               <td className={row.cost === null ? "unknown-cost" : "known-cost"}>{consumerAmount(row, currency)}</td>
             </tr>
           ))}
