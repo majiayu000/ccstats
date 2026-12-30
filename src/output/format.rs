@@ -58,20 +58,20 @@ impl NumberFormat {
 }
 
 pub(super) fn format_number(n: i64, format: NumberFormat) -> String {
-    let (sign, digits) = if n < 0 {
-        ("-", (-n).to_string())
-    } else {
-        ("", n.to_string())
-    };
-    let mut result = String::new();
-    for (i, c) in digits.chars().rev().enumerate() {
-        if i > 0 && i % 3 == 0 {
+    let raw = n.to_string();
+    let (sign, digits) = raw
+        .strip_prefix('-')
+        .map_or(("", raw.as_str()), |digits| ("-", digits));
+    let separators = (digits.len() - 1) / 3;
+    let mut result = String::with_capacity(raw.len() + separators * format.group_sep.len_utf8());
+    result.push_str(sign);
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             result.push(format.group_sep);
         }
-        result.push(c);
+        result.push(digit);
     }
-    let formatted: String = result.chars().rev().collect();
-    format!("{sign}{formatted}")
+    result
 }
 
 /// Format number in compact form (K, M, B suffixes)
@@ -235,6 +235,34 @@ mod tests {
         assert_eq!(format_number(999, fmt), "999");
         assert_eq!(format_number(1000, fmt), "1,000");
         assert_eq!(format_number(1_234_567, fmt), "1,234,567");
+    }
+
+    #[test]
+    fn grouped_numbers_match_locale_reference() {
+        for locale in ["en", "de", "fr", "ru", "zh"] {
+            let fmt = NumberFormat::from_locale(Some(locale)).unwrap();
+            for n in [0_i64, 7, 99, 999, 1000, 10000, -1234, -1000000, 1234567890] {
+                let raw = n.abs().to_string();
+                let expected = raw
+                    .chars()
+                    .rev()
+                    .enumerate()
+                    .fold(String::new(), |mut out, (i, digit)| {
+                        if i > 0 && i % 3 == 0 {
+                            out.push(fmt.group_sep);
+                        }
+                        out.push(digit);
+                        out
+                    })
+                    .chars()
+                    .rev()
+                    .collect::<String>();
+                assert_eq!(
+                    format_number(n, fmt),
+                    format!("{}{expected}", if n < 0 { "-" } else { "" })
+                );
+            }
+        }
     }
 
     #[test]
