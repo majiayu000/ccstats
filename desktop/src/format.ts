@@ -9,10 +9,16 @@ export function formatTokens(value: number) {
 export function formatCost(value: number | null, currency: string) {
   if (value === null) return "Unknown";
   try {
+    const money = { style: "currency", currency } as const;
+    const formatter = new Intl.NumberFormat("en-US", { ...money, minimumFractionDigits: 2 });
+    const amount = formatter.format(value);
+    if (value === 0 || amount !== formatter.format(value < 0 ? -0 : 0)) return amount;
+
+    // Token-level costs can round to zero at ordinary currency precision.
     return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: 2,
+      ...money,
+      maximumSignificantDigits: 2,
+      notation: Math.abs(value) < 1e-8 ? "scientific" : "standard",
     }).format(value);
   } catch {
     return "Invalid currency";
