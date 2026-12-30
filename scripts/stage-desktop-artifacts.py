@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -60,7 +61,8 @@ def stage(search_root: Path, output_dir: Path, target: str) -> Path:
             raise SystemExit(f"{target} requires {expected}, found {source.name}")
     output_dir.mkdir(parents=True, exist_ok=True)
     destination = output_dir / f"ccstats-desktop-{target}{suffix}"
-    destination.write_bytes(source.read_bytes())
+    if not destination.exists() or not source.samefile(destination):
+        shutil.copyfile(source, destination)
     sidecar = output_dir / f"{destination.name}.sha256"
     sidecar.write_bytes(
         f"{sha256_file(destination)}  {destination.name}\n".encode("ascii")
@@ -122,6 +124,28 @@ def self_test() -> None:
             raise SystemExit("staged an empty installer")
         if output.exists():
             raise SystemExit("empty installer created output")
+    # Real AppImages are much larger than the checksum buffer. The Python
+    # allocation peak must stay below the size of this synthetic installer.
+    import tracemalloc
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bundle = root / "bundle"
+        bundle.mkdir()
+        source = bundle / "sample.AppImage"
+        with source.open("wb") as handle:
+            handle.seek(8 * 1024 * 1024 - 1)
+            handle.write(b"Z")
+        tracemalloc.start()
+        try:
+            staged = stage(bundle, root / "staged", "x86_64-unknown-linux-gnu")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        if peak >= source.stat().st_size:
+            raise SystemExit("staging allocated the entire installer")
+        if sha256_file(source) != sha256_file(staged):
+            raise SystemExit("streamed installer content mismatch")
     print("stage-desktop-artifacts self-test passed")
 
 
