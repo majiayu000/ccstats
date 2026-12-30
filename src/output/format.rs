@@ -241,7 +241,17 @@ mod tests {
     fn grouped_numbers_match_locale_reference() {
         for locale in ["en", "de", "fr", "ru", "zh"] {
             let fmt = NumberFormat::from_locale(Some(locale)).unwrap();
-            for n in [0_i64, 7, 99, 999, 1000, 10000, -1234, -1000000, 1234567890] {
+            for n in [
+                0_i64,
+                7,
+                99,
+                999,
+                1000,
+                10000,
+                -1234,
+                -1_000_000,
+                1_234_567_890,
+            ] {
                 let raw = n.abs().to_string();
                 let expected = raw
                     .chars()
