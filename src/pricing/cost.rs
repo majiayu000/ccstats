@@ -50,7 +50,36 @@ fn calculate_token_cost(tokens: CostTokens, model: &str, pricing_db: &PricingDb)
                 })
             })
             .sum();
-            base_cost + adjustment
+            // Published July 30 price cut was 80% on standard Luna rates.
+            // Current fallback = $0.20/$0.02/$1.20 per million; the earlier
+            // documented standard rates were $1/$0.10/$6. Do not override
+            // live/cache table rates (or strict-pricing missing entries).
+            // https://developers.openai.com/api/docs/changelog
+            // https://developers.openai.com/api/docs/models/gpt-5.6-luna
+            // Exact identity protects against applying the old delta after
+            // the built-in current rates themselves change.
+            let historical = tokens.historical_luna;
+            let historical_adjustment = if !historical.is_empty()
+                && model == "gpt-5.6-luna"
+                && pricing.input.to_bits() == 0.2e-6_f64.to_bits()
+                && pricing.output.to_bits() == 1.2e-6_f64.to_bits()
+                && pricing.reasoning_output.to_bits() == 1.2e-6_f64.to_bits()
+                && pricing.cache_read.to_bits() == 0.02e-6_f64.to_bits()
+                && pricing_db.pricing_source_for_model(model) == Some(PricingSource::Fallback)
+            {
+                historical.input.min(tokens.input_tokens.max(0)) as f64 * 0.8e-6
+                    + historical.output.min(
+                        tokens
+                            .output_tokens
+                            .saturating_add(tokens.reasoning_tokens)
+                            .max(0),
+                    ) as f64
+                        * 4.8e-6
+                    + historical.cache_read.min(tokens.cache_read.max(0)) as f64 * 0.08e-6
+            } else {
+                0.0
+            };
+            base_cost + adjustment + historical_adjustment
         }
         None => f64::NAN,
     }
@@ -327,7 +356,10 @@ mod tests {
     use super::*;
     use crate::core::CostTokens;
 
-    fn pricing_db_with(model: &str, pricing: super::super::types::ModelPricing) -> PricingDb {
+    pub(super) fn pricing_db_with(
+        model: &str,
+        pricing: super::super::types::ModelPricing,
+    ) -> PricingDb {
         let mut db = PricingDb::default();
         db.insert_model_for_tests(model.to_string(), pricing);
         db
@@ -424,7 +456,7 @@ mod tests {
         }
     }
 
-    fn context_entry(input: i64) -> crate::core::RawEntry {
+    pub(super) fn context_entry(input: i64) -> crate::core::RawEntry {
         crate::core::RawEntry {
             agent_version: None,
             claude_diagnostics: None,
@@ -733,3 +765,7 @@ mod tests {
         assert!((calculate_cost(&stats, "fable-5", &db) - 12.5).abs() < 1e-12);
     }
 }
+
+#[cfg(test)]
+#[path = "cost_historical_luna_tests.rs"]
+mod historical_luna_tests;
