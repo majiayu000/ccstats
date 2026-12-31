@@ -146,6 +146,18 @@ Keys and source-root env vars: [docs/sources.md](docs/sources.md).
 
 Common flags: `--json`, `--csv`, `--offline` / `-O`, `--strict-pricing`,
 `--debug`, `--no-cache`, `--timezone`, `--currency`, `--source all`.
+When using built-in fallback estimates, standard short `gpt-5.6-luna`
+single requests from July 9 (public launch) through July 29, 2026 (UTC) use the earlier published
+input, cache-read and output rates. The July 30 [price change](https://developers.openai.com/api/docs/changelog)
+does not specify an exact transition instant, so that day, missing dates,
+long-context and cache-write requests retain the ordinary estimate. This is a
+limited historical estimate, not an invoice or a complete historical price
+catalogue. Source-recorded costs and live/cached price tables still take
+precedence; `--strict-pricing` still disables built-in fallback. Existing local
+usage-facts caches retain event timestamps and do not need to be cleared.
+Older cross-device snapshots contain aggregated token totals only; they keep
+ordinary estimates until refreshed from the original device after upgrading.
+
 `--source all` includes per-source subtotals; `--no-source-breakdown`
 keeps a single combined table/array.
 

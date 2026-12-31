@@ -6,6 +6,10 @@ use crate::utils::epoch_millis;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[path = "types_historical_luna.rs"]
+mod historical_luna;
+use historical_luna::HistoricalLunaTokens;
+
 /// Token subset from individual requests exceeding a pricing threshold.
 /// Kept separate from display totals so aggregation never changes the price tier.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +65,8 @@ pub(crate) struct Stats {
     pub(crate) above_272k: LongContextTokens,
     #[serde(default)]
     pub(crate) above_100k: LongContextTokens,
+    #[serde(default, skip_serializing_if = "HistoricalLunaTokens::is_empty")]
+    pub(crate) historical_luna: HistoricalLunaTokens,
     pub(crate) input_tokens: i64,
     pub(crate) output_tokens: i64,
     pub(crate) cache_creation: i64,
@@ -101,6 +107,7 @@ impl Stats {
     pub(crate) fn add(&mut self, other: &Stats) {
         self.above_272k.add(&other.above_272k);
         self.above_100k.add(&other.above_100k);
+        self.historical_luna.add(&other.historical_luna);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
         self.cache_creation = self.cache_creation.saturating_add(other.cache_creation);
@@ -164,6 +171,7 @@ impl Stats {
         CostTokens {
             above_272k: self.above_272k,
             above_100k: self.above_100k,
+            historical_luna: self.historical_luna,
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
             cache_creation: self.cache_creation,
@@ -195,6 +203,7 @@ impl Stats {
         self.count = real.count;
         self.above_272k = real.above_272k;
         self.above_100k = real.above_100k;
+        self.historical_luna = real.historical_luna;
         // Keep Total-mode recorded+priced cost real-only: priced_tokens still
         // includes estimated-proxy rows until they are dropped here.
         self.priced_tokens = self.priced_tokens.saturating_sub(&self.estimated_proxy);
@@ -282,6 +291,8 @@ pub(crate) struct CostTokens {
     pub(crate) above_272k: LongContextTokens,
     #[serde(default)]
     pub(crate) above_100k: LongContextTokens,
+    #[serde(default, skip_serializing_if = "HistoricalLunaTokens::is_empty")]
+    pub(crate) historical_luna: HistoricalLunaTokens,
     pub(crate) input_tokens: i64,
     pub(crate) output_tokens: i64,
     pub(crate) cache_creation: i64,
@@ -305,6 +316,7 @@ impl CostTokens {
     pub(crate) fn add(&mut self, other: &Self) {
         self.above_272k.add(&other.above_272k);
         self.above_100k.add(&other.above_100k);
+        self.historical_luna.add(&other.historical_luna);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
         self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
         self.cache_creation = self.cache_creation.saturating_add(other.cache_creation);
@@ -320,6 +332,7 @@ impl CostTokens {
         Self {
             above_272k: self.above_272k.saturating_sub(&other.above_272k),
             above_100k: self.above_100k.saturating_sub(&other.above_100k),
+            historical_luna: self.historical_luna.saturating_sub(&other.historical_luna),
             input_tokens: self.input_tokens.saturating_sub(other.input_tokens).max(0),
             output_tokens: self
                 .output_tokens
@@ -551,6 +564,7 @@ impl RawEntry {
         let mut stats = Stats {
             above_272k: LongContextTokens::default(),
             above_100k: LongContextTokens::default(),
+            historical_luna: HistoricalLunaTokens::default(),
             input_tokens: self.input_tokens,
             output_tokens: self.output_tokens,
             cache_creation: self.cache_creation,
@@ -587,6 +601,7 @@ impl RawEntry {
         if prompt_tokens > 272_000 {
             stats.above_272k = stats.above_100k;
         }
+        stats.historical_luna = HistoricalLunaTokens::from_entry(self, prompt_tokens, call_count);
         if self.cost_kind == CostKind::EstimatedProxy {
             stats.estimated_proxy = stats.cost_tokens();
             stats.priced_tokens = stats.cost_tokens();
