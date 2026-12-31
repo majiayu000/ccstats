@@ -378,7 +378,10 @@ function aggregateCoverage(summaries: CostSummary[]): ApiEquivalentCostCoverage 
     priced_tokens: pricedTokens,
     percent: totalTokens > 0 ? Math.min(Math.max(pricedTokens, 0), totalTokens) / totalTokens * 100 : 0,
     complete: rows.every((row) => row.complete),
-    cost_is_lower_bound: rows.some((row) => row.cost_is_lower_bound),
+    // A proxy estimate can exceed actual usage; a lower bound from another ledger
+    // cannot turn their combined cost into a guaranteed minimum.
+    cost_is_lower_bound: rows.some((row) => row.cost_is_lower_bound)
+      && !summaries.some((summary) => summary.cost_kind === "estimated_proxy" || summary.cost_kind === "mixed"),
   };
 }
 

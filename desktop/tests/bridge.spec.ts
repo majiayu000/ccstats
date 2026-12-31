@@ -128,3 +128,32 @@ test("cache aggregation excludes sources without cache-hit evidence", () => {
     expect(summary.models[0].tokens.cache_hit_rate).toBe(50);
   }
 });
+
+test("a separate proxy estimate cannot turn the All Sources total into a lower bound", () => {
+  const partial = overview("partial", tokens(100, 0, null));
+  const other = overview("other", tokens(80, 0, null));
+  for (const row of partial.summaries) {
+    row.cost = row.cost_usd = row.models[0].cost = row.models[0].cost_usd = 4;
+    row.api_equivalent_cost_coverage = {
+      total_tokens: 100, priced_tokens: 40, percent: 40, complete: false, cost_is_lower_bound: true,
+    };
+  }
+  for (const kind of ["real", "estimated_proxy", "mixed"]) {
+    for (const row of other.summaries) {
+      for (const evidence of [row, row.models[0]]) {
+        evidence.cost = evidence.cost_usd = 12;
+        evidence.cost_kind = kind;
+        evidence.estimated_cost = evidence.estimated_cost_usd = kind === "real" ? null : kind === "mixed" ? 6 : 12;
+      }
+    }
+    for (const pair of [[partial, other], [other, partial]]) {
+      for (const row of aggregateUsageOverviews(pair).summaries) {
+        expect(row.cost).toBe(16);
+        expect(row.api_equivalent_cost_coverage).toEqual({
+          ...partial.summaries[0].api_equivalent_cost_coverage,
+          cost_is_lower_bound: kind === "real",
+        });
+      }
+    }
+  }
+});
