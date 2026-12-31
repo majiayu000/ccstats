@@ -375,3 +375,85 @@ fn events_without_object_payloads_are_skipped_but_invalid_json_is_not() {
         assert_eq!(output.entries.len(), 2, "{stray}");
     }
 }
+
+#[test]
+fn copied_parent_keeps_child_scope_and_only_discards_bounded_older_turns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fork.jsonl");
+    let child = r#"{"timestamp":"2026-06-08T08:00:10.890Z","type":"session_meta","payload":{"id":"leaf","forked_from_id":"root","source":"cli","cwd":"/child"}}"#;
+    let parent =
+        r#"{"type":"session_meta","payload":{"id":"root","source":"exec","cwd":"/parent"}}"#;
+    let usage = r#"{"timestamp":"2026-06-08T08:00:12Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":8}}}}"#;
+    let later = usage.replace(":8}", ":11}");
+    for (turn, expected) in [
+        (
+            r#"{"type":"turn_started","turn_id":"old","started_at":1780905609}"#,
+            0,
+        ),
+        (r#"{"type":"task_started","started_at":1780905610}"#, 2),
+        (r#"{"type":"task_started"}"#, 2),
+        (r#"{"type":"task_started","started_at":0}"#, 2),
+    ] {
+        let start = format!(
+            r#"{{"timestamp":"2026-06-08T08:00:11Z","type":"event_msg","payload":{turn}}}"#
+        );
+        let end = r#"{"timestamp":"2026-06-08T08:00:13Z","type":"event_msg","payload":{"type":"task_complete"}}"#;
+        let user = end.replace("task_complete", "user_message");
+        let matched = end.replace(r#""task_complete""#, r#""task_complete","turn_id":"old""#);
+        let other = matched.replace("old", "other");
+        let user_item = r#"{"timestamp":"2026-06-08T08:00:13Z","type":"response_item","payload":{"type":"message","role":"user","content":[]}}"#;
+        let interrupted = format!("{user_item}\n{end}");
+        for (marker, count) in [
+            ("", 2),
+            (end, expected),
+            (&user, 2),
+            (&matched, expected),
+            (&other, 2),
+            (&interrupted, 2),
+        ] {
+            let rows = [child, parent, &start, usage, &later, marker];
+            std::fs::write(&path, rows.join("\n")).unwrap();
+            let parse = |scope| parse_codex_file_with_scope(&path, Timezone::UTC, false, scope);
+            let result = parse(CodexScope::Interactive);
+            assert_eq!(result.errors, 0);
+            assert_eq!(result.entries.len(), count, "{turn} {marker}");
+            if let Some(entry) = result.entries.first() {
+                assert_eq!(entry.session_id, "leaf");
+                assert_eq!(entry.project_path, "/child");
+                assert_eq!(entry.to_stats().total_tokens(), 8);
+            }
+            assert!(parse(CodexScope::Exec).entries.is_empty());
+        }
+    }
+}
+
+#[test]
+fn nested_fork_uses_the_leaf_boundary_and_its_ancestors_cumulative_baseline() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested.jsonl");
+    let timestamp = "2026-06-08T08:00:20Z";
+    let meta = |id: &str, parent: Option<&str>| json!({"timestamp":timestamp,"type":"session_meta","payload":{"id":id,"forked_from_id":parent}});
+    let start = |time: i64| json!({"timestamp":timestamp,"type":"event_msg","payload":{"type":"task_started","started_at":time}});
+    let total = |tokens: i64| {
+        json!({"timestamp":timestamp,"type":"event_msg","payload":{"type":"token_count",
+            "info":{"total_token_usage":{"input_tokens":tokens}}}})
+    };
+    let rows = [
+        meta("leaf", Some("child")),
+        meta("child", Some("root")),
+        meta("root", None),
+        start(1_780_905_601),
+        total(160),
+        start(1_780_905_610),
+        total(168),
+        start(1_780_905_620),
+        total(180),
+    ];
+    std::fs::write(&path, rows.map(|v| v.to_string()).join("\n")).unwrap();
+    let parsed = parse_codex_file_for_quota(&path, Timezone::UTC);
+    assert_eq!(parsed.errors, 0);
+    assert_eq!(parsed.entries.len(), 1);
+    assert_eq!(parsed.entries[0].session_id, "leaf");
+    assert_eq!(parsed.entries[0].to_stats().total_tokens(), 12);
+}
