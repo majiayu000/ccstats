@@ -3,9 +3,16 @@ import type { SessionDrilldown, SessionTitle as SourceTitle } from "./bridge";
 import { errorMessage } from "./format";
 
 // App-owned labels. Source metadata and transcripts are never written here.
-function readOverride(key: string): { title: string | null; error: string | null } {
+export function sessionTitleKey(source: string, session: SessionDrilldown) {
+  return `ccstats.session-title:${JSON.stringify([source, session.session_id, session.project_path])}`;
+}
+
+function readOverride(key: string, legacyKey: string): { title: string | null; error: string | null } {
   try {
-    return { title: window.localStorage.getItem(key), error: null };
+    const scoped = window.localStorage.getItem(key);
+    // An empty scoped value means the user restored the source title for this project.
+    const title = scoped === null ? window.localStorage.getItem(legacyKey) : scoped;
+    return { title: title || null, error: null };
   } catch (error) {
     return { title: null, error: `Saved title could not be read: ${errorMessage(error)}` };
   }
@@ -17,8 +24,9 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
   session: SessionDrilldown;
   sourceTitle?: SourceTitle;
 }) {
-  const storageKey = `ccstats.session-title:${JSON.stringify([source, session.session_id])}`;
-  const [saved, setSaved] = useState(() => readOverride(storageKey));
+  const storageKey = sessionTitleKey(source, session);
+  const legacyKey = `ccstats.session-title:${JSON.stringify([source, session.session_id])}`;
+  const [saved, setSaved] = useState(() => readOverride(storageKey, legacyKey));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -47,8 +55,9 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
 
   function persist(value: string | null) {
     try {
-      if (value === null) window.localStorage.removeItem(storageKey);
-      else window.localStorage.setItem(storageKey, value);
+      if (value !== null) window.localStorage.setItem(storageKey, value);
+      else if (window.localStorage.getItem(legacyKey) !== null) window.localStorage.setItem(storageKey, "");
+      else window.localStorage.removeItem(storageKey);
       showTitle({ title: value, error: null });
     } catch (error) {
       setWriteError(`Title could not be saved: ${errorMessage(error)}`);
@@ -61,7 +70,7 @@ export function SessionTitle({ source, projectName, session, sourceTitle }: {
       <span>{origin} · Last active {new Date(session.last_timestamp).toLocaleString()}</span>
       <code className="session-identity">{session.session_id}</code>
       {saved.error ? <div role="alert" className="session-title-error">
-        <p>{saved.error}</p><button type="button" onClick={() => showTitle(readOverride(storageKey))}>Retry saved title</button>
+        <p>{saved.error}</p><button type="button" onClick={() => showTitle(readOverride(storageKey, legacyKey))}>Retry saved title</button>
       </div> : editing ? (
         <form className="session-title-editor" onSubmit={(event) => {
           event.preventDefault();

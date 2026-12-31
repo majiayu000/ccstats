@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { hasExactCost, type ProjectDrilldownSummary } from "./bridge";
 import { formatCost, formatTokens } from "./format";
-import { SessionTitle } from "./SessionTitle";
+import { SessionTitle, sessionTitleKey } from "./SessionTitle";
 import { AnalysisQualityNotice, EmptyState, projectLabel } from "./shared";
 
 export function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
@@ -51,7 +51,7 @@ export function ProjectView({ data }: { data: ProjectDrilldownSummary }) {
             </header>
             <div className="session-list">
               {selected.sessions.map((session) => (
-                <article key={`${data.source_name}:${session.session_id}`}>
+                <article key={sessionTitleKey(data.source_name, session)}>
                   <SessionTitle source={data.source_name} projectName={selected.project_name} session={session} sourceTitle={data.session_titles[session.session_id]} />
                   <dl><div><dt>Tokens</dt><dd>{formatTokens(session.metrics.tokens.total_tokens)}</dd></div><div><dt>Cost</dt><dd className={hasExactCost(session.metrics) ? "known-cost" : "unknown-cost"}>{session.metrics.api_equivalent_cost_coverage?.cost_is_lower_bound ? "≥ " : session.metrics.cost !== null && !hasExactCost(session.metrics) ? "≈ " : ""}{formatCost(session.metrics.cost, data.currency)}<small>{session.metrics.pricing_source}</small></dd></div></dl>
                 </article>
