@@ -91,17 +91,14 @@ impl SessionAccumulator {
         }
     }
 
-    fn add_entry(&mut self, entry: &RawEntry) {
-        let timestamp = entry.timestamp.clone();
-        let timestamp_ms = entry.timestamp_ms;
-        let model = entry.model.clone();
+    fn add_entry(&mut self, entry: RawEntry) {
         let stats = entry.to_stats();
         if let Some(timing) = entry.response {
-            self.speed.add(&model, timing);
+            self.speed.add(&entry.model, timing);
         }
         self.stats.add(&stats);
-        self.models.entry(model).or_default().add(&stats);
-        self.update_timestamps(timestamp, timestamp_ms);
+        self.models.entry(entry.model).or_default().add(&stats);
+        self.update_timestamps(entry.timestamp, entry.timestamp_ms);
     }
 
     fn update_timestamps(&mut self, timestamp: String, timestamp_ms: i64) {
@@ -142,22 +139,22 @@ pub(crate) fn aggregate_sessions(entries: Vec<RawEntry>) -> Vec<SessionStats> {
 pub(crate) fn aggregate_sessions_map(entries: Vec<RawEntry>) -> HashMap<String, SessionStats> {
     let mut sessions: HashMap<String, SessionAccumulator> = HashMap::with_capacity(entries.len());
 
-    for entry in entries {
+    for mut entry in entries {
         let session_key = if entry.session_key.is_empty() {
             entry.session_id.clone()
         } else {
-            entry.session_key.clone()
+            std::mem::take(&mut entry.session_key)
         };
-        let session = sessions.entry(session_key.clone()).or_insert_with(|| {
+        let session = sessions.entry(session_key).or_insert_with_key(|key| {
             SessionAccumulator::new(
-                session_key,
+                key.clone(),
                 entry.session_id.clone(),
                 entry.project_path.clone(),
                 &entry.timestamp,
                 entry.timestamp_ms,
             )
         });
-        session.add_entry(&entry);
+        session.add_entry(entry);
     }
 
     sessions

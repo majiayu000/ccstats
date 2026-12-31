@@ -4,6 +4,8 @@ mod aggregator;
 #[cfg(test)]
 mod aggregator_endpoint_tests;
 #[cfg(test)]
+mod aggregator_session_tests;
+#[cfg(test)]
 mod all_source_provenance_tests;
 mod dedup;
 mod tool_aggregator;
