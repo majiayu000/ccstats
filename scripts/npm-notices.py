@@ -63,6 +63,8 @@ def render(project_dir: Path) -> str:
             lines += [url, ""]
         for file in files:
             text = file.read_text(encoding="utf-8").strip("\n")
+            if not text.removeprefix("\ufeff").strip():
+                raise SystemExit(f"empty license file for {name}: {file}")
             lines += ["```", text, "```", ""]
     return "\n".join(lines)
 
@@ -114,6 +116,17 @@ def self_test() -> None:
                 raise SystemExit(f"missing {expected!r} in output:\n{output}")
         if "tool" in output or "latin-400" in output:
             raise SystemExit(f"dev package or non-license file leaked:\n{output}")
+
+        # Do not let a second, valid license hide a missing notice in a dual-license package.
+        for blank in ("", " \t\n", "\ufeff\n"):
+            (dual / "LICENSE_MIT").write_text(blank, encoding="utf-8")
+            try:
+                render(root)
+            except SystemExit as error:
+                if str(error) != f"empty license file for dual: {dual / 'LICENSE_MIT'}":
+                    raise
+            else:
+                raise SystemExit("empty license file was included in notices")
 
         (dual / "LICENSE_MIT").unlink()
         (dual / "LICENSE_APACHE-2.0").unlink()
