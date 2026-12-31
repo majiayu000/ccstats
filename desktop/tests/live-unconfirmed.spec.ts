@@ -97,3 +97,34 @@ for (const firstFailedRead of [true, false]) {
     await expect(delta).toHaveText("+0");
   });
 }
+
+test("retains a valid zero-token record when a later Live scan cannot confirm it", async ({ page }) => {
+  await page.clock.install();
+  await injectBridge(page, { liveGrowth: true });
+  await page.goto("/");
+  await expect(page.getByTestId("overview-content")).toBeVisible();
+  await page.evaluate(() => {
+    const bridge = window.__CCSTATS_TEST_BRIDGE__!;
+    const original = bridge.usageOverview;
+    let reads = 0;
+    bridge.usageOverview = async (source) => {
+      const result = await original(source);
+      const read = ++reads;
+      if (read > 2) return result;
+      return { ...result, summaries: result.summaries.map((row) => row.range !== "today" ? row : {
+        ...row, valid_entries: read === 1 ? 1 : 0, parse_error_entries: read === 1 ? 0 : 3,
+        cost: read === 1 ? 2 : 0, cost_usd: read === 1 ? 2 : 0, models: [],
+        tokens: { ...row.tokens, input_tokens: 0, output_tokens: 0, reasoning_tokens: 0, cache_read_tokens: 0, cache_hit_rate: null, total_tokens: 0 },
+      }) };
+    };
+  });
+  await page.getByRole("button", { name: "Live", exact: true }).click();
+  const costDelta = page.getByTestId("live-cost-delta");
+  await expect(costDelta).toHaveText("+$0.00");
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole("alert")).toContainText("Cannot confirm today's usage");
+  await expect(costDelta).toHaveText("+$0.00");
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(costDelta).toHaveText("+$1.00");
+});
