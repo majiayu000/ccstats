@@ -68,6 +68,18 @@ impl Source for ClaudeSource {
         "Run Claude Code once or set CLAUDE_CONFIG_DIR to its config root"
     }
 
+    fn cache_policy(&self) -> crate::source::CachePolicy {
+        if super::gateway::id().is_some() {
+            crate::source::CachePolicy::None
+        } else {
+            crate::source::CachePolicy::PerFile
+        }
+    }
+
+    fn finalize_entries(&self, entries: Vec<crate::core::RawEntry>) -> Vec<crate::core::RawEntry> {
+        super::gateway::finalize(entries)
+    }
+
     fn cache_partition(&self) -> &str {
         static BASE: std::sync::LazyLock<String> =
             std::sync::LazyLock::new(|| format!("{}:diagnose-v1", agent_sessions::VERSION));
