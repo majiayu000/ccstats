@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -60,10 +61,19 @@ def stage(search_root: Path, output_dir: Path, target: str) -> Path:
             raise SystemExit(f"{target} requires {expected}, found {source.name}")
     output_dir.mkdir(parents=True, exist_ok=True)
     destination = output_dir / f"ccstats-desktop-{target}{suffix}"
-    destination.write_bytes(source.read_bytes())
+    if destination.exists() and source.samefile(destination):
+        digest = sha256_file(destination)
+    else:
+        # Keep any previous artifact intact until the streamed copy and digest
+        # both succeed. The temporary directory shares the destination filesystem.
+        with tempfile.TemporaryDirectory(prefix=".stage-", dir=output_dir) as tmp:
+            pending = Path(tmp) / "installer.tmp"
+            shutil.copyfile(source, pending)
+            digest = sha256_file(pending)
+            pending.replace(destination)
     sidecar = output_dir / f"{destination.name}.sha256"
     sidecar.write_bytes(
-        f"{sha256_file(destination)}  {destination.name}\n".encode("ascii")
+        f"{digest}  {destination.name}\n".encode("ascii")
     )
     print(destination)
     print(sidecar)
@@ -122,6 +132,76 @@ def self_test() -> None:
             raise SystemExit("staged an empty installer")
         if output.exists():
             raise SystemExit("empty installer created output")
+    # Real AppImages are much larger than the checksum buffer. The Python
+    # allocation peak must stay below the size of this synthetic installer.
+    import tracemalloc
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bundle = root / "bundle"
+        bundle.mkdir()
+        source = bundle / "sample.AppImage"
+        with source.open("wb") as handle:
+            handle.seek(8 * 1024 * 1024 - 1)
+            handle.write(b"Z")
+        tracemalloc.start()
+        try:
+            staged = stage(bundle, root / "staged", "x86_64-unknown-linux-gnu")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        if peak >= source.stat().st_size:
+            raise SystemExit("staging allocated the entire installer")
+        if sha256_file(source) != sha256_file(staged):
+            raise SystemExit("streamed installer content mismatch")
+    # A failed replacement must preserve the previous artifact and its digest.
+    from unittest.mock import patch
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        bundle = root / "bundle"
+        bundle.mkdir()
+        source = bundle / "sample.AppImage"
+        source.write_bytes(b"previous installer")
+        output = root / "staged"
+        target = "x86_64-unknown-linux-gnu"
+        staged = stage(bundle, output, target)
+        sidecar = staged.with_name(staged.name + ".sha256")
+        previous_digest = sidecar.read_bytes()
+        previous_paths = set(output.iterdir())
+        source.write_bytes(b"replacement installer")
+
+        def partial_copy(src: Path, dst: Path) -> None:
+            dst.write_bytes(b"partial")
+            raise OSError("synthetic copy failure")
+
+        def fail_digest(path: Path) -> str:
+            raise OSError("synthetic digest failure")
+
+        for failure, message in (
+            (patch.object(shutil, "copyfile", side_effect=partial_copy), "synthetic copy failure"),
+            (patch.dict(globals(), {"sha256_file": fail_digest}), "synthetic digest failure"),
+        ):
+            with failure:
+                try:
+                    stage(bundle, output, target)
+                except OSError as error:
+                    if str(error) != message:
+                        raise
+                else:
+                    raise SystemExit("failed staging unexpectedly succeeded")
+            if staged.read_bytes() != b"previous installer" or sidecar.read_bytes() != previous_digest:
+                raise SystemExit("failed staging damaged the previous artifact or checksum")
+            if set(output.iterdir()) != previous_paths:
+                raise SystemExit("failed staging left temporary files")
+
+        if stage(bundle, output, target).read_bytes() != b"replacement installer":
+            raise SystemExit("successful restaging did not replace the installer")
+        expected = f"{sha256_file(source)}  {staged.name}\n".encode("ascii")
+        if sidecar.read_bytes() != expected or set(output.iterdir()) != previous_paths:
+            raise SystemExit("successful restaging did not publish a clean checksum")
+        if stage(output, output, target) != staged or sidecar.read_bytes() != expected:
+            raise SystemExit("same-directory restaging did not preserve the installer")
     print("stage-desktop-artifacts self-test passed")
 
 
