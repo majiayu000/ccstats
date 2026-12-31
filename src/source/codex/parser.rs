@@ -304,6 +304,145 @@ impl<'de> serde::de::Visitor<'de> for Payload<'_> {
     }
 }
 
+/// A copied fork prefix can have rewritten outer timestamps. Require a
+/// matching parent header and older, bounded turns; never guess by amount,
+/// elapsed rollout time or the number of records in another file.
+#[derive(Default)]
+struct ForkReplay {
+    phase: ForkPhase,
+    ancestor: Option<String>,
+    created: Option<i64>,
+    inherited: bool,
+    turn_id: Option<String>,
+    pending: usize,
+    confirmed: usize,
+}
+
+#[derive(Default)]
+enum ForkPhase {
+    #[default]
+    Header,
+    ExpectParent,
+    Copied,
+    Live,
+}
+
+impl ForkReplay {
+    fn observe(&mut self, head: &NativeHead, line: &[u8]) {
+        use ForkPhase::{Copied, ExpectParent, Header, Live};
+        if matches!(self.phase, Live) {
+            return;
+        }
+        // With reordered keys NativeHead can stop at payload before seeing
+        // the envelope type. Confirm the full record on candidate lines.
+        if head.kind.as_deref() == Some("session_meta")
+            || (head.kind.is_none()
+                && head.payload_kind.is_none()
+                && memchr::memmem::find(line, b"session_meta").is_some())
+        {
+            // Ordinary session headers can carry large tool definitions.
+            // Don't deserialize them twice just to discover no fork marker.
+            if matches!(self.phase, Header)
+                && memchr::memmem::find(line, b"forked_from_id").is_none()
+            {
+                self.phase = Live;
+                return;
+            }
+            if let Ok(record) = serde_json::from_slice::<serde_json::Value>(line)
+                && record["type"] == "session_meta"
+            {
+                self.metadata(&record);
+            }
+            return;
+        }
+        // Only contiguous, explicitly linked ancestor headers can extend
+        // the chain. Every inherited turn compares against the leaf's time.
+        self.ancestor = None;
+        if matches!(self.phase, ExpectParent) {
+            self.phase = Live;
+        }
+        if !matches!(self.phase, Copied) {
+            return;
+        }
+        let kind = head.payload_kind.as_deref();
+        if self.pending > 0
+            && (kind == Some("user_message")
+                || (kind == Some("message") && head.role.as_deref() == Some("user")))
+        {
+            // An unmarked user turn after usage: retain the uncertain tail.
+            self.phase = Live;
+            return;
+        }
+        let start = matches!(kind, Some("task_started" | "turn_started"));
+        if !start
+            && !matches!(
+                kind,
+                Some("task_complete" | "turn_complete" | "turn_aborted")
+            )
+        {
+            return;
+        }
+        let Ok(record) = serde_json::from_slice::<serde_json::Value>(line) else {
+            self.phase = Live;
+            return;
+        };
+        if record["type"] != "event_msg" {
+            return;
+        }
+        let turn_id = record["payload"]["turn_id"].as_str();
+        if !start && turn_id.is_some() && turn_id != self.turn_id.as_deref() {
+            // A different turn ended without a matching start.
+            self.phase = Live;
+            return;
+        }
+        self.turn_id = turn_id.map(str::to_owned);
+        self.confirmed += std::mem::take(&mut self.pending);
+        // started_at has second precision. A child can start during the
+        // fork's own second; keep ties, unknowns and all subsequent usage.
+        self.inherited = start
+            && record["payload"]["started_at"]
+                .as_i64()
+                .zip(self.created)
+                .is_some_and(|(s, cutoff)| s > 0 && s < cutoff);
+        if start && !self.inherited {
+            self.phase = Live;
+        }
+    }
+
+    fn metadata(&mut self, record: &serde_json::Value) {
+        use ForkPhase::{Copied, ExpectParent, Header, Live};
+        let payload = &record["payload"];
+        let Some(id) = payload["id"].as_str().filter(|s| !s.trim().is_empty()) else {
+            self.phase = Live;
+            return;
+        };
+        let parent = payload["forked_from_id"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && *s != id);
+        self.phase = match self.phase {
+            Header if parent.is_some() => {
+                self.created = [&record["timestamp"], &payload["timestamp"]]
+                    .into_iter()
+                    .filter_map(|t| t.as_str()?.parse::<jiff::Timestamp>().ok())
+                    .map(jiff::Timestamp::as_second)
+                    .min();
+                ExpectParent
+            }
+            ExpectParent | Copied if self.ancestor.as_deref() == Some(id) => Copied,
+            _ => Live,
+        };
+        self.ancestor = parent.map(str::to_owned);
+    }
+
+    fn usage(&mut self) {
+        if matches!(self.phase, ForkPhase::Copied) && self.inherited {
+            self.pending += 1;
+        } else {
+            self.phase = ForkPhase::Live;
+        }
+    }
+}
+
 struct Pending {
     start_ms: Option<i64>,
     end_ms: i64,
@@ -319,6 +458,7 @@ struct Pending {
 /// without generated items, or a response without a trigger, has no duration.
 #[derive(Default)]
 struct ResponseClock {
+    fork: ForkReplay,
     trigger_ms: Option<i64>,
     pending: Option<Pending>,
     previous_end_ms: Option<i64>,
@@ -360,6 +500,7 @@ impl ResponseClock {
 impl session_reader::LineObserver for ResponseClock {
     fn observe(&mut self, line: &[u8]) {
         let head = NativeHead::read(line);
+        self.fork.observe(&head, line);
         self.on_bare_event = head.kind.as_deref() == Some("event_msg") && !head.object_payload;
         let Some(at) = head
             .timestamp
@@ -450,13 +591,17 @@ fn parse_mode(
         if let Event::Meta(m) = &event.value
             && event.record_type.as_deref() == Some("session_meta")
         {
-            projection.metadata(m);
+            if !matches!(clock.borrow().fork.phase, ForkPhase::Copied) {
+                projection.metadata(m);
+            }
         } else if included(scope, projection.origin) {
             match projection.entry(event) {
                 Ok(Some(mut entry)) => {
+                    let mut clock = clock.borrow_mut();
+                    clock.fork.usage();
                     entry.response = Some(crate::core::ResponseTiming {
                         output_tokens: entry.output_tokens.saturating_add(entry.reasoning_tokens),
-                        duration_ms: clock.borrow_mut().finish(),
+                        duration_ms: clock.finish(),
                     });
                     out.entries.push(entry);
                 }
@@ -466,6 +611,18 @@ fn parse_mode(
         }
     }
     let summary = reader.finish();
+    // Keep the reader's cumulative baseline, reset tracking and response
+    // timing intact. Only remove complete inherited turns, not an open tail.
+    let replay = &clock.borrow().fork;
+    if replay.confirmed > 0 {
+        out.entries.drain(..replay.confirmed);
+    }
+    if debug && replay.pending > 0 {
+        eprintln!(
+            "Uncertain fork boundary in {}; retaining unclosed usage",
+            path.display()
+        );
+    }
     if crate::source::codex_compressed::compressed(path)
         && summary.status == agent_sessions::ReadStatus::Failed
     {
