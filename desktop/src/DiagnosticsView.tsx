@@ -27,7 +27,7 @@ export function DiagnosticsView({ rows }: { rows: SourceDiagnosticDescriptor[] }
               <tr key={row.name}>
                 <td className="identity-cell">{row.display_name}</td>
                 <td><span className={`diagnostic-status status-${row.status}`}>{row.status}</span></td>
-                <td>{formatTokens(row.files)}</td>
+                <td>{row.status === "error" ? "Unknown" : formatTokens(row.files)}</td>
                 <td className="diagnostic-detail"><span>{row.detail}</span>{row.status === "missing" ? <small>{row.setup}</small> : null}</td>
               </tr>
             ))}

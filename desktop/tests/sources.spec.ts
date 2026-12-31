@@ -37,11 +37,15 @@ test("counts failed source diagnostics separately and updates the totals on refr
   await refresh.click();
   await expect(totals).toHaveText(["0 detected", "0 configured", "0 missing", "2 errors"]);
   await expect(page.getByText("Discovery failed")).toHaveCount(2);
+  const fileCounts = page.locator(".diagnostics-pane tbody tr td:nth-child(3)");
+  await expect(fileCounts).toHaveText(["Unknown", "Unknown"]);
   await refresh.click();
   await expect(totals).toHaveText(["0 detected", "0 configured", "1 missing", "1 error"]);
+  await expect(fileCounts).toHaveText(["Unknown", "0"]);
   await expect(page.getByText("Run Codex once")).toBeVisible();
   await refresh.click();
   await expect(totals).toHaveText(["0 detected", "0 configured", "2 missing", "0 errors"]);
+  await expect(fileCounts).toHaveText(["0", "0"]);
   expect(await page.evaluate(() => window.__CCSTATS_TEST_CALLS__)).toEqual([]);
 });
 
