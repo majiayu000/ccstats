@@ -23,7 +23,7 @@ table in the README is the recommended first-run set.
 | OpenCode | Platform data directory under `opencode/opencode*.db` | `OPENCODE_DB`, `XDG_DATA_HOME` | Projects, reasoning/cache tokens, recorded cost, cross-schema deduplication |
 | MiMo Code | `~/.local/share/mimocode/mimocode*.db` | `MIMOCODE_DB`, `MIMOCODE_HOME`, `XDG_DATA_HOME` | Projects, reasoning/cache tokens, recorded cost, fork-copy timestamp reconciliation |
 | Kilo CLI | `~/.local/share/kilo/kilo*.db` | `KILO_DB`, `XDG_DATA_HOME` | Current + legacy message schemas, recorded cost, fork-copy timestamp reconciliation |
-| Pi | `~/.pi/agent/sessions/**/*.jsonl` | `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR` | Projects, assistant + summary usage, cache tokens, branch-copy deduplication |
+| Pi | `~/.pi/agent/sessions/**/*.jsonl` | `PI_CODING_AGENT_SESSION_DIR`, `PI_CODING_AGENT_DIR` | Projects, assistant, tool-result, summary and standalone `usage` calls (including cache warming), cache tokens, branch-copy deduplication |
 | Senpi | `~/.senpi/agent/sessions/**/*.jsonl` | `SENPI_CODING_AGENT_SESSION_DIR`, `SENPI_CODING_AGENT_DIR` | Assistant, compaction, branch summary, and tool-result usage with branch-copy deduplication |
 | Kimchi | `~/.config/kimchi/harness/sessions/**/*.jsonl` | — | Child transcripts plus remote/missing-child `details.tokenUsage` fallback without rollup double counting |
 | Gajae Code | `~/.gjc/agent/sessions/**/*.jsonl` or XDG data root | `GJC_CODING_AGENT_DIR`, `GJC_CONFIG_DIR`, `XDG_DATA_HOME` | v5 patch replay, reasoning/cache tokens, fork deduplication, partial task-rollup residuals |

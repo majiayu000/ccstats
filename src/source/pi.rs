@@ -69,6 +69,11 @@ impl Source for PiSource {
         pi_capabilities()
     }
 
+    fn cache_partition(&self) -> &'static str {
+        // Older cached transcripts omit standalone usage entries.
+        "pi-usage-v1"
+    }
+
     fn find_files(&self) -> (Vec<PathBuf>, usize) {
         find_pi_files()
     }
@@ -210,6 +215,8 @@ struct PiEntry {
     timestamp: String,
     message: Option<PiMessage>,
     model_id: Option<String>,
+    // Only standalone Pi usage requires a string; other records can carry arbitrary metadata.
+    model: Option<serde_json::Value>,
     usage: Option<PiUsage>,
 }
 
@@ -461,26 +468,51 @@ fn parse_entry(
                 _ => Ok(None),
             }
         }
-        "compaction" | "branch_summary" => {
-            let Some(usage) = entry.usage else {
-                return Ok(None);
-            };
-            usage_entry(
-                usage,
-                PiUsageContext {
-                    source: profile.source,
-                    entry_id: &entry.id,
-                    timestamp: &entry.timestamp,
-                    session_id: &header.id,
-                    project_path: &header.cwd,
-                    model: inherited_model.as_deref(),
-                    stop_reason: Some(entry.entry_type),
-                    timezone,
-                },
-            )
+        "compaction" | "branch_summary" | "usage" => {
+            parse_top_level_usage(entry, header, inherited_model.as_deref(), timezone, profile)
         }
         _ => Ok(None),
     }
+}
+
+fn parse_top_level_usage(
+    entry: PiEntry,
+    header: &PiHeader,
+    inherited_model: Option<&str>,
+    timezone: Timezone,
+    profile: PiProfile,
+) -> Result<Option<RawEntry>, &'static str> {
+    let (usage, model) = if entry.entry_type == "usage" {
+        if profile.source != "pi" {
+            return Ok(None);
+        }
+        // Side calls have their own model but don't change the session's model.
+        let usage = entry.usage.ok_or("usage record is missing usage")?;
+        let model = entry
+            .model
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .ok_or("usage record needs a model string")?;
+        (usage, Some(model))
+    } else {
+        let Some(usage) = entry.usage else {
+            return Ok(None);
+        };
+        (usage, inherited_model)
+    };
+    usage_entry(
+        usage,
+        PiUsageContext {
+            source: profile.source,
+            entry_id: &entry.id,
+            timestamp: &entry.timestamp,
+            session_id: &header.id,
+            project_path: &header.cwd,
+            model,
+            stop_reason: Some(entry.entry_type),
+            timezone,
+        },
+    )
 }
 
 /// The message is stamped when its stream starts and the entry when the
@@ -625,163 +657,4 @@ fn parse_pi_entries(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    use tempfile::tempdir;
-
-    #[test]
-    fn reasoning_stays_inside_output_and_reported_cost_is_preserved() {
-        let usage = PiUsage {
-            input: 10,
-            output: 7,
-            cache_read: 3,
-            cache_write: 2,
-            cost: Some(PiCost { total: 0.125 }),
-        };
-
-        let entry = usage_entry(
-            usage,
-            PiUsageContext {
-                source: "pi",
-                entry_id: "entry-1",
-                timestamp: "2026-08-31T03:00:00Z",
-                session_id: "session-1",
-                project_path: "/tmp/project",
-                model: Some("gpt-5"),
-                stop_reason: Some("stop".to_string()),
-                timezone: Timezone::UTC,
-            },
-        )
-        .unwrap()
-        .unwrap();
-
-        assert_eq!(entry.output_tokens, 7);
-        assert_eq!(entry.reasoning_tokens, 0);
-        assert_eq!(entry.recorded_cost_usd, Some(0.125));
-    }
-
-    #[test]
-    fn negative_usage_is_an_explicit_error() {
-        let usage = PiUsage {
-            input: -1,
-            output: 0,
-            cache_read: 0,
-            cache_write: 0,
-            cost: None,
-        };
-
-        assert!(matches!(
-            usage_entry(
-                usage,
-                PiUsageContext {
-                    source: "pi",
-                    entry_id: "entry-1",
-                    timestamp: "2026-08-31T03:00:00Z",
-                    session_id: "session-1",
-                    project_path: "/tmp/project",
-                    model: Some("gpt-5"),
-                    stop_reason: Some("stop".to_string()),
-                    timezone: Timezone::UTC,
-                },
-            ),
-            Err("negative token count")
-        ));
-    }
-
-    #[test]
-    fn empty_usage_entry_id_is_an_explicit_error() {
-        let usage = PiUsage {
-            input: 1,
-            output: 0,
-            cache_read: 0,
-            cache_write: 0,
-            cost: None,
-        };
-
-        assert!(matches!(
-            usage_entry(
-                usage,
-                PiUsageContext {
-                    source: "pi",
-                    entry_id: "",
-                    timestamp: "2026-08-31T03:00:00Z",
-                    session_id: "session-1",
-                    project_path: "/tmp/project",
-                    model: Some("gpt-5"),
-                    stop_reason: Some("stop".to_string()),
-                    timezone: Timezone::UTC,
-                },
-            ),
-            Err("empty entry id")
-        ));
-    }
-
-    #[test]
-    fn summary_model_follows_its_parent_lineage() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("session.jsonl");
-        fs::write(
-            &path,
-            r#"{"type":"session","version":3,"id":"session-1","timestamp":"2026-08-31T03:00:00Z","cwd":"/tmp/project"}
-{"type":"model_change","id":"model-a","parentId":null,"timestamp":"2026-08-31T03:00:01Z","provider":"a","modelId":"model-a"}
-{"type":"message","id":"assistant-a","parentId":"model-a","timestamp":"2026-08-31T03:00:02Z","message":{"role":"assistant","provider":"a","model":"model-a","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}}
-{"type":"model_change","id":"model-b","parentId":"assistant-a","timestamp":"2026-08-31T03:00:03Z","provider":"b","modelId":"model-b"}
-{"type":"message","id":"assistant-b","parentId":"model-b","timestamp":"2026-08-31T03:00:04Z","message":{"role":"assistant","provider":"b","model":"model-b","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}}
-{"type":"branch_summary","id":"summary-a","parentId":"assistant-a","timestamp":"2026-08-31T03:00:05Z","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}
-"#,
-        )
-        .unwrap();
-
-        let parsed = parse_pi_file(&path, Timezone::UTC, false, PiProfile::pi());
-
-        assert_eq!(parsed.errors, 0);
-        let summary = parsed
-            .entries
-            .iter()
-            .find(|entry| entry.stop_reason.as_deref() == Some("branch_summary"))
-            .unwrap();
-        assert_eq!(summary.model, "model-a");
-    }
-
-    #[test]
-    fn assistant_responses_run_from_stream_start_to_append() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("session.jsonl");
-        // 2026-08-31T03:00:00Z is 1788145200000 ms.
-        fs::write(
-            &path,
-            r#"{"type":"session","version":3,"id":"session-1","timestamp":"2026-08-31T03:00:00Z","cwd":"/tmp/project"}
-{"type":"message","id":"assistant-a","parentId":null,"timestamp":"2026-08-31T03:00:04.000Z","message":{"role":"assistant","model":"m","timestamp":1788145200000,"usage":{"input":1,"output":200,"cacheRead":0,"cacheWrite":0},"stopReason":"toolUse"}}
-{"type":"message","id":"assistant-b","parentId":"assistant-a","timestamp":"2026-08-31T03:00:05.000Z","message":{"role":"assistant","model":"m","usage":{"input":1,"output":50,"cacheRead":0,"cacheWrite":0},"stopReason":"stop"}}
-{"type":"compaction","id":"summary-a","parentId":"assistant-b","timestamp":"2026-08-31T03:00:06Z","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}
-"#,
-        )
-        .unwrap();
-
-        let parsed = parse_pi_file(&path, Timezone::UTC, false, PiProfile::pi());
-
-        assert_eq!(parsed.errors, 0);
-        let timings = parsed
-            .entries
-            .iter()
-            .map(|entry| entry.response)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            timings,
-            [
-                Some(ResponseTiming {
-                    output_tokens: 200,
-                    duration_ms: Some(4_000)
-                }),
-                // Without the stream-start stamp the response cannot be timed.
-                Some(ResponseTiming {
-                    output_tokens: 50,
-                    duration_ms: None
-                }),
-                // Compaction summaries are not model responses of the session.
-                None,
-            ]
-        );
-    }
-}
+mod tests;
