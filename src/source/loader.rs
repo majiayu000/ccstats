@@ -271,8 +271,8 @@ impl<'a> DataLoader<'a> {
 
         match result {
             Some((accumulator, parse_errors)) => {
-                let (entries, skipped) = accumulator.finalize();
-                (self.source.finalize_entries(entries), skipped, parse_errors)
+                let (entries, skipped) = accumulator.finalize_for(self.source);
+                (entries, skipped, parse_errors)
             }
             None => (Vec::new(), 0, 0),
         }

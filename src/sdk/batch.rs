@@ -317,8 +317,8 @@ fn aggregate_entries_for_filter(
     if source.capabilities().needs_dedup {
         let mut accumulator = DedupAccumulator::new();
         accumulator.extend(filtered);
-        let (deduped, skipped) = accumulator.finalize();
-        return load_result_from_entries(source.finalize_entries(deduped), skipped);
+        let (entries, skipped) = accumulator.finalize_for(source);
+        return load_result_from_entries(entries, skipped);
     }
 
     load_result_from_entries(filtered, 0)

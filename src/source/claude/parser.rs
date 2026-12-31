@@ -20,6 +20,7 @@ struct NativeContext {
     turn_start_ms: Option<i64>,
     compactions: Vec<i64>,
     speed: ResponseClock,
+    gateway_identity: Option<super::gateway::Identity>,
     /// Trigger time of the response on the most recently observed line.
     response_start_ms: Option<i64>,
 }
@@ -139,6 +140,8 @@ fn millis(timestamp: Option<&str>) -> Option<i64> {
 impl session_reader::LineObserver for NativeContext {
     fn observe(&mut self, bytes: &[u8]) {
         self.response_start_ms = None;
+        self.gateway_identity =
+            super::gateway::id().map(|_| serde_json::from_slice(bytes).unwrap_or_default());
         let (kind, subtype, timestamp) = match serde_json::from_slice::<NativeHeader>(bytes) {
             Ok(header) => {
                 let at_ms = millis(header.timestamp.as_deref());
@@ -312,14 +315,18 @@ fn parse_file(
         }
         // Without a stop reason the usage is a streaming snapshot (subagent
         // transcripts often keep only that), not the response's final count.
+        let gateway = native
+            .gateway_identity
+            .as_ref()
+            .filter(|_| event.message_id.as_deref() == super::gateway::id());
         let response = Some(crate::core::ResponseTiming {
             output_tokens: output.saturating_add(reasoning),
             duration_ms: native
                 .response_start_ms
-                .filter(|_| usage.stop_reason.is_some())
+                .filter(|_| usage.stop_reason.is_some() && gateway.is_none())
                 .map(|start| at_ms - start),
         });
-        out.entries.push(RawEntry {
+        let mut entry = RawEntry {
             agent_version: agent_version.clone(),
             response,
             claude_diagnostics: Some(crate::core::ClaudeDiagnostics {
@@ -359,7 +366,11 @@ fn parse_file(
             recorded_cost_usd: None,
             api_equivalent_priced_tokens: 0,
             api_equivalent_coverage_tokens: 0,
-        });
+        };
+        if let Some(identity) = gateway {
+            entry.message_id = Some(super::gateway::key(identity, &entry));
+        }
+        out.entries.push(entry);
     }
     out
 }

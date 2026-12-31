@@ -18,6 +18,28 @@ when investigating a missing or unexpected total, then compare the combined
 report. [Source paths and overrides](sources.md) explain where each input comes
 from; `ccstats doctor` checks availability without parsing conversations.
 
+### What if my Claude gateway always emits the same message ID?
+
+Only if you know the gateway reuses a fixed `message.id`, set its exact value
+for one command. For example:
+
+```sh
+CCSTATS_CLAUDE_GATEWAY_ID=ocgo ccstats daily --source claude --offline --no-cost
+```
+
+The default still deduplicates by message ID across all transcripts. For the
+selected ID, distinct nonblank `requestId` values identify separate calls.
+For completed responses without a request ID but with a nonblank `sessionId`,
+the opt-in assumes each call has one stable completion time and set of token
+counts. It counts the same millisecond and token breakdown once, even in
+another session or alongside a matching request. Rows without either ID and
+unidentified stream fragments are fallback evidence, not additional calls.
+
+This estimate can miss simultaneous identical calls or incomplete streams.
+Do **not** enable it if your logs rewrite completion timestamps or token counts:
+those copies could count twice. It skips the Claude usage cache and omits
+speed measurements for the reused ID. Other message IDs keep the default rule.
+
 ## Is an estimated dollar total the bill or remaining quota?
 
 No. Usage cost, source-recorded cost, and provider quota are different evidence.
