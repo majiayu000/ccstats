@@ -32,6 +32,8 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
       - name: Test
         run: cargo test --locked
+      - name: CLI installer targets
+        run: python3 scripts/test_install_platform.py
       - name: Benchmark script
         run: python3 -m py_compile scripts/benchmark.py
       - name: Release metadata
