@@ -198,7 +198,7 @@ pub(super) fn parse_claude_file_with_debug(
     timezone: Timezone,
     debug: bool,
 ) -> ParseOutput {
-    parse_file(path, timezone, debug, false)
+    parse_file_with_quality(path, timezone, debug, false).0
 }
 
 pub(super) fn parse_claude_file_with_diagnostics(
@@ -206,16 +206,18 @@ pub(super) fn parse_claude_file_with_diagnostics(
     timezone: Timezone,
     debug: bool,
 ) -> ParseOutput {
-    parse_file(path, timezone, debug, true)
+    parse_file_with_quality(path, timezone, debug, true).0
 }
 
 #[allow(clippy::too_many_lines)]
-fn parse_file(
+pub(super) fn parse_file_with_quality(
     path: &Path,
     timezone: Timezone,
     debug: bool,
     accounting_diagnostics: bool,
-) -> ParseOutput {
+) -> (ParseOutput, usize, usize) {
+    let mut record_errors = 0;
+    let mut read_errors = 0;
     let mut out = ParseOutput {
         entries: Vec::new(),
         errors: 0,
@@ -234,7 +236,11 @@ fn parse_file(
                 eprintln!("Cannot read {}: {e}", path.display());
             }
             out.errors = 1;
-            return out;
+            return (
+                out,
+                0,
+                usize::from(matches!(e, agent_sessions::ReadError::Io(_))),
+            );
         }
     };
     let session_key = path.display().to_string();
@@ -257,6 +263,12 @@ fn parse_file(
             Ok(e) => e,
             Err(e) => {
                 out.errors += 1;
+                match e {
+                    agent_sessions::StreamError::Line { .. } => record_errors += 1,
+                    agent_sessions::StreamError::Io(_)
+                    | agent_sessions::StreamError::SnapshotTruncated { .. } => read_errors += 1,
+                    _ => {}
+                }
                 if debug {
                     eprintln!("{}: {e}", path.display());
                 }
@@ -277,6 +289,7 @@ fn parse_file(
         let (Some(timestamp), Some(at)) = (event.timestamp_text, event.at) else {
             if accounting_diagnostics {
                 out.errors += 1;
+                record_errors += 1;
             }
             continue;
         };
@@ -300,6 +313,7 @@ fn parse_file(
         ) = session_reader::buckets(usage.counts)
         else {
             out.errors += 1;
+            record_errors += 1;
             continue;
         };
         let endpoint = endpoint(usage.endpoint);
@@ -361,7 +375,7 @@ fn parse_file(
             api_equivalent_coverage_tokens: 0,
         });
     }
-    out
+    (out, record_errors, read_errors)
 }
 
 fn endpoint(value: agent_sessions::Endpoint) -> crate::core::Endpoint {

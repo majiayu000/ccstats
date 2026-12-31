@@ -6,7 +6,8 @@
 //! `DeepSeek Harness` local usage data.
 //!
 //! The public SDK entry points are [`summarize_cost`] and
-//! [`summarize_cost_ranges`] for cost analytics, [`load_codex_weekly_quota`]
+//! [`summarize_cost_ranges`] for cost analytics (or
+//! [`summarize_cost_ranges_with_scan_quality`] for separate shared scan error counts), [`load_codex_weekly_quota`]
 //! for provider-authoritative Codex quota pace,
 //! [`estimate_codex_weekly_value`] and [`estimate_codex_weekly_value_for_window`]
 //! for API-equivalent weekly estimates, plus
@@ -75,11 +76,12 @@ pub use sdk::{
     CodexWeeklyQuota, CodexWeeklyValueError, CodexWeeklyValueEstimate, CodexWeeklyValueWindow,
     CodexWeeklyValueWindowError, CostSummary, CurrentUsageWindow, ForecastBasis,
     ForecastConfidence, ForecastInput, ForecastReason, GrokApiEquivalentCostSummary, LimitForecast,
-    ModelCostSummary, MultiCostSummary, MultiSummaryOptions, QuotaSample, SdkError, SummaryOptions,
-    TokenBreakdown, UsageRange, UsageSource, current_usage_date_with_cli_config,
-    current_usage_windows_with_cli_config, estimate_codex_weekly_value,
-    estimate_codex_weekly_value_for_window, forecast_limit, load_codex_weekly_quota,
-    summarize_cost, summarize_cost_ranges, summarize_cost_ranges_with_cli_config,
+    ModelCostSummary, MultiCostSummary, MultiSummaryOptions, QuotaSample, ScanErrorCounts,
+    SdkError, SummaryOptions, TokenBreakdown, UsageRange, UsageSource,
+    current_usage_date_with_cli_config, current_usage_windows_with_cli_config,
+    estimate_codex_weekly_value, estimate_codex_weekly_value_for_window, forecast_limit,
+    load_codex_weekly_quota, summarize_cost, summarize_cost_ranges,
+    summarize_cost_ranges_with_cli_config, summarize_cost_ranges_with_scan_quality,
     summarize_cost_with_cli_config,
 };
 pub use source::session_titles::{SessionTitle, SessionTitleOrigin, load_session_titles};

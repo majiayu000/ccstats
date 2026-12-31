@@ -31,8 +31,8 @@ pub use crate::quota::{
 pub use crate::source::{CodexQuotaError, CodexQuotaStatus, CodexWeeklyQuota, UsageSource};
 
 pub use batch::{
-    MultiCostSummary, MultiSummaryOptions, summarize_cost_ranges,
-    summarize_cost_ranges_with_cli_config,
+    MultiCostSummary, MultiSummaryOptions, ScanErrorCounts, summarize_cost_ranges,
+    summarize_cost_ranges_with_cli_config, summarize_cost_ranges_with_scan_quality,
 };
 pub(crate) use codex_weekly::estimate_codex_weekly_value_with_pricing;
 pub use codex_weekly::{

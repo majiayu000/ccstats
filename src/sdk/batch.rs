@@ -17,6 +17,8 @@ use crate::source::{CostCoverage, Source, get_source};
 use crate::utils::{Timezone, epoch_millis};
 
 mod grok;
+mod scan_quality;
+pub use scan_quality::{ScanErrorCounts, summarize_cost_ranges};
 
 use grok::summarize_grok_cost_ranges;
 
@@ -73,20 +75,18 @@ struct ResolvedRange {
     filter: DateFilter,
 }
 
-/// Summarize multiple local token usage ranges while reusing source and pricing work.
-///
-/// Summaries follow the order of `options.ranges`. Grok resolves relative ranges
-/// against one observation time and reconciles each range against a shared
-/// snapshot of turn and request records. Discovery and parse error counts from
-/// the shared scan are repeated in each summary; do not add them across ranges.
-///
+/// Summarize ranges and return shared scan error categories separately from the legacy summary.
+/// Counts cover the shared scan, not any particular range; malformed records may have
+/// unknown timestamps. Zero observed tokens do not certify complete usage.
 /// # Errors
-///
-/// Returns an error when no ranges are requested, when the source or timezone is
-/// invalid, or when any explicit date or timestamp range is reversed.
-pub fn summarize_cost_ranges(options: MultiSummaryOptions) -> Result<MultiCostSummary, SdkError> {
+/// Returns the same errors as [`summarize_cost_ranges`].
+pub fn summarize_cost_ranges_with_scan_quality(
+    options: MultiSummaryOptions,
+) -> Result<(MultiCostSummary, ScanErrorCounts), SdkError> {
     if options.source == UsageSource::Grok {
-        return summarize_grok_cost_ranges(&options);
+        return Ok(scan_quality::grok_unclassified(summarize_grok_cost_ranges(
+            &options,
+        )?));
     }
 
     let start = Instant::now();
@@ -115,7 +115,7 @@ pub fn summarize_cost_ranges(options: MultiSummaryOptions) -> Result<MultiCostSu
         |conv| conv.currency_code().to_string(),
     );
 
-    let results = load_daily_ranges(source, &resolved_ranges, timezone);
+    let (results, quality) = load_daily_ranges(source, &resolved_ranges, timezone);
     let summaries = resolved_ranges
         .into_iter()
         .zip(results.iter())
@@ -137,15 +137,18 @@ pub fn summarize_cost_ranges(options: MultiSummaryOptions) -> Result<MultiCostSu
         })
         .collect();
 
-    Ok(MultiCostSummary {
-        source: usage_source,
-        source_name: source.name().to_string(),
-        display_name: source.display_name().to_string(),
-        currency: currency_code,
-        generated_at: crate::utils::rfc3339(Timestamp::now()),
-        summaries,
-        elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
-    })
+    Ok((
+        MultiCostSummary {
+            source: usage_source,
+            source_name: source.name().to_string(),
+            display_name: source.display_name().to_string(),
+            currency: currency_code,
+            generated_at: crate::utils::rfc3339(Timestamp::now()),
+            summaries,
+            elapsed_ms: start.elapsed().as_secs_f64() * 1000.0,
+        },
+        quality,
+    ))
 }
 
 /// Summarize multiple local token usage ranges using CLI-aligned config defaults.
@@ -226,27 +229,34 @@ fn load_daily_ranges(
     source: &dyn Source,
     ranges: &[ResolvedRange],
     timezone: Timezone,
-) -> Vec<LoadResult> {
+) -> (Vec<LoadResult>, ScanErrorCounts) {
     let start = Instant::now();
     let discovery_filter = discovery_filter(ranges);
     let (files, discovery_errors) = source.find_files_for_filter(&discovery_filter, timezone);
     if files.is_empty() {
-        return ranges
-            .iter()
-            .map(|_| LoadResult {
-                parse_errors: discovery_errors,
-                ..LoadResult::default()
-            })
-            .collect();
+        return (
+            ranges
+                .iter()
+                .map(|_| LoadResult {
+                    parse_errors: discovery_errors,
+                    ..LoadResult::default()
+                })
+                .collect(),
+            ScanErrorCounts {
+                discovery_errors,
+                ..Default::default()
+            },
+        );
     }
     let needs_timestamp = ranges
         .iter()
         .any(|range| range.filter.has_timestamp_range());
 
-    let (entries, parse_errors) = files
+    let (entries, parse_errors, record_errors, read_errors) = files
         .par_iter()
         .map(|path| {
-            let parsed = source.parse_file(path, timezone, false);
+            let (parsed, record_errors, read_errors) =
+                source.parse_file_with_quality(path, timezone);
             let entries = parsed
                 .entries
                 .into_iter()
@@ -259,26 +269,41 @@ fn load_daily_ranges(
                     contains_any_range(&entry, date, ranges).then_some(entry)
                 })
                 .collect::<Vec<_>>();
-            (entries, parsed.errors)
+            (entries, parsed.errors, record_errors, read_errors)
         })
         .reduce(
-            || (Vec::new(), 0usize),
-            |(mut entries, errors), (partial_entries, partial_errors)| {
+            || (Vec::new(), 0usize, 0usize, 0usize),
+            |(mut entries, errors, records, reads),
+             (partial_entries, partial_errors, partial_records, partial_reads)| {
                 entries.extend(partial_entries);
-                (entries, errors + partial_errors)
+                (
+                    entries,
+                    errors + partial_errors,
+                    records + partial_records,
+                    reads + partial_reads,
+                )
             },
         );
 
     let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-    ranges
-        .iter()
-        .map(|range| {
-            let mut result = aggregate_entries_for_filter(&entries, &range.filter, source);
-            result.parse_errors = parse_errors + discovery_errors;
-            result.elapsed_ms = elapsed_ms;
-            result
-        })
-        .collect()
+    let quality = ScanErrorCounts {
+        record_errors,
+        read_errors,
+        discovery_errors,
+        unclassified_errors: parse_errors - record_errors - read_errors,
+    };
+    (
+        ranges
+            .iter()
+            .map(|range| {
+                let mut result = aggregate_entries_for_filter(&entries, &range.filter, source);
+                result.parse_errors = parse_errors + discovery_errors;
+                result.elapsed_ms = elapsed_ms;
+                result
+            })
+            .collect(),
+        quality,
+    )
 }
 
 fn normalize_entry_date(entry: &mut RawEntry, timezone: Timezone) -> Option<Date> {
@@ -647,7 +672,7 @@ mod tests {
         )
         .unwrap();
 
-        let results = load_daily_ranges(&source, &ranges, Timezone::UTC);
+        let (results, _) = load_daily_ranges(&source, &ranges, Timezone::UTC);
 
         assert_eq!(source.find_calls.load(Ordering::SeqCst), 1);
         assert_eq!(source.parse_calls.load(Ordering::SeqCst), 2);
@@ -682,7 +707,7 @@ mod tests {
         )
         .expect("resolve ranges");
 
-        let results = load_daily_ranges(&source, &ranges, Timezone::UTC);
+        let (results, _) = load_daily_ranges(&source, &ranges, Timezone::UTC);
 
         assert_eq!(results.len(), 2);
         assert_eq!(source.unfiltered_calls.load(Ordering::SeqCst), 0);
