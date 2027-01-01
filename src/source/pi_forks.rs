@@ -9,15 +9,14 @@ use crate::consts::{DATE_FORMAT, UNKNOWN};
 use crate::core::{CostKind, Endpoint, RawEntry, source_wide_message_id};
 use crate::source::{Capabilities, ParseOutput, Source, SourceDiagnostic};
 use crate::utils::{Timezone, epoch_millis};
-use jiff::Timestamp;
 
 use super::pi_fork_paths::{
     diagnose_omp_files, diagnose_prime_files, find_gjc_files, find_omp_files, find_prime_files,
     inherited_project_path, linked_child_transcript, parent_transcript,
 };
 use super::pi_fork_schema::{
-    ForkUsage, PrimeAttribution, SessionEntry, SessionHeader, SessionRecord,
-    subtract_prime_children,
+    ForkUsage, OmpModelUsage, PrimeAttribution, SessionEntry, SessionHeader, SessionRecord,
+    UsageContext, subtract_prime_children,
 };
 
 pub(crate) struct GjcSource;
@@ -116,6 +115,14 @@ macro_rules! source_impl {
                 capabilities($profile.has_reasoning)
             }
 
+            fn cache_partition(&self) -> &str {
+                if $name == "omp" {
+                    "omp-model-usage-v1"
+                } else {
+                    "default"
+                }
+            }
+
             fn diagnose(&self) -> SourceDiagnostic {
                 match ($diagnose)() {
                     Err(()) => SourceDiagnostic::missing($error),
@@ -180,30 +187,6 @@ source_impl!(
     "OMP_PROFILE is invalid"
 );
 
-fn parse_timestamp(
-    message_timestamp: Option<i64>,
-    entry_timestamp: &str,
-) -> Result<Timestamp, &'static str> {
-    if let Some(timestamp_ms) = message_timestamp {
-        return jiff::Timestamp::from_millisecond(timestamp_ms)
-            .ok()
-            .ok_or("invalid message timestamp");
-    }
-    entry_timestamp
-        .parse::<jiff::Timestamp>()
-        .map_err(|_| "invalid entry timestamp")
-}
-
-struct UsageContext<'a> {
-    entry_id: &'a str,
-    entry_timestamp: &'a str,
-    message_timestamp: Option<i64>,
-    provider: Option<&'a str>,
-    model: Option<&'a str>,
-    stop_reason: Option<String>,
-    call_count: i64,
-}
-
 fn usage_entry(
     mut usage: ForkUsage,
     context: UsageContext<'_>,
@@ -225,7 +208,7 @@ fn usage_entry(
         return Ok(None);
     }
 
-    let timestamp = parse_timestamp(context.message_timestamp, context.entry_timestamp)?;
+    let timestamp = context.timestamp()?;
     if context.call_count > 0 && context.provider.map(str::trim).is_none_or(str::is_empty) {
         return Err("assistant record is missing provider");
     }
@@ -236,20 +219,13 @@ fn usage_entry(
         .or_else(|| (context.call_count == 0).then_some(UNKNOWN))
         .ok_or("assistant record is missing model")?
         .to_string();
-    let identity = format!(
-        "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}",
-        context.entry_id,
-        epoch_millis(timestamp),
-        context.provider.unwrap_or_default(),
-        context.model.unwrap_or_default(),
-        usage.input,
-        usage.output,
-        usage.cache_read,
-        usage.cache_write,
-        normalized.reasoning,
-        normalized.cache_creation_1h,
-        normalized.recorded_cost_usd.map(f64::to_bits)
-    );
+    let identity = context.identity(epoch_millis(timestamp), &usage, &normalized)?;
+    // Prefer the priced original over a reset /tan copy in either scan order.
+    let stop_reason = if context.off_transcript && normalized.recorded_cost_usd.is_none() {
+        None
+    } else {
+        context.stop_reason
+    };
 
     Ok(Some(RawEntry {
         agent_version: None,
@@ -273,7 +249,7 @@ fn usage_entry(
         cache_creation_1h: normalized.cache_creation_1h,
         cache_read: usage.cache_read,
         reasoning_tokens: normalized.reasoning,
-        stop_reason: context.stop_reason,
+        stop_reason,
         cost_kind: CostKind::Real,
         endpoint: Endpoint::Unknown,
         call_count: context.call_count,
@@ -294,6 +270,7 @@ fn assistant_entry(
     usage_entry(
         usage,
         UsageContext {
+            off_transcript: entry.off_transcript,
             entry_id: &entry.id,
             entry_timestamp: &entry.timestamp,
             message_timestamp: entry.message.timestamp,
@@ -458,6 +435,7 @@ fn task_residual_entry(
     usage_entry(
         residual,
         UsageContext {
+            off_transcript: false,
             entry_id: &identity,
             entry_timestamp: &entry.timestamp,
             message_timestamp: entry.message.timestamp,
@@ -616,10 +594,25 @@ fn replay_records(
                 let index = entries.len();
                 entry_indices.insert(id.clone(), index);
                 entries.push(SessionEntry {
+                    off_transcript: false,
                     id,
                     timestamp,
                     message,
                 });
+            }
+            SessionRecord::ModelUsage(value) if profile.source == "omp" => {
+                if let Ok(call) = serde_json::from_value::<OmpModelUsage>(value) {
+                    entries.push(call.into());
+                } else {
+                    output.errors += 1;
+                    if debug {
+                        eprintln!(
+                            "Invalid OMP model_usage in {} line {}",
+                            path.display(),
+                            line_index + 1
+                        );
+                    }
+                }
             }
             SessionRecord::HeaderPatch { patch } if profile.source == "gjc" => {
                 if let Some(cwd) = patch.cwd.filter(|cwd| !cwd.trim().is_empty()) {
@@ -644,6 +637,7 @@ fn replay_records(
             SessionRecord::HeaderPatch { .. }
             | SessionRecord::EntryPatch { .. }
             | SessionRecord::ChildUsageAttributed { .. }
+            | SessionRecord::ModelUsage(_)
             | SessionRecord::Other => {}
         }
     }

@@ -86,3 +86,68 @@ fn gjc_partial_child_subtracts_only_emitted_usage_from_parent_rollup() {
         + child_output.entries[0].recorded_cost_usd.unwrap();
     assert!((total_cost - 1.0).abs() < f64::EPSILON);
 }
+
+const JOURNAL: &str = r#"{"type":"model_usage","id":"m1","timestamp":"2026-08-31T00:00:00Z","purpose":"commit:message","role":"smol","api":"test","provider":"test","model":"small","stopReason":"stop","usage":{"input":100,"output":10,"cacheRead":5,"cacheWrite":3,"reasoningTokens":4,"cttl":{"ephemeral1h":2},"orchestration":{"input":2},"cost":{"total":0.25}}}"#;
+
+fn journal_output(profile: ForkProfile, records: &str) -> ParseOutput {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("session.jsonl");
+    let header = serde_json::json!({"type":"session","version":profile.session_version,"id":"test","cwd":"/work"});
+    fs::write(&path, format!("{header}\n{records}\n")).unwrap();
+    parse_file(&path, Timezone::UTC, false, profile)
+}
+
+#[test]
+fn omp_journal_uses_top_level_time_and_normalized_usage() {
+    let parsed = journal_output(ForkProfile::omp(), JOURNAL);
+    assert_eq!(parsed.errors, 0);
+    assert_eq!(parsed.entries.len(), 1);
+    let row = &parsed.entries[0];
+    assert_eq!(row.date_str, "2026-08-31");
+    assert_eq!(row.model, "small");
+    assert_eq!(row.call_count, 1);
+    assert_eq!(
+        (row.input_tokens, row.output_tokens, row.reasoning_tokens),
+        (102, 6, 4)
+    );
+    assert_eq!(
+        (row.cache_read, row.cache_creation, row.cache_creation_1h),
+        (5, 3, 2)
+    );
+    assert_eq!(row.recorded_cost_usd, Some(0.25));
+    assert_ne!(OmpSource.cache_partition(), "default");
+}
+
+#[test]
+fn omp_journal_rejects_bad_usage_without_losing_the_next_call() {
+    let bad = JOURNAL.replace("100", "-1");
+    let parsed = journal_output(
+        ForkProfile::omp(),
+        &format!("{bad}\n{{\"type\":\"model_usage\"}}\n{JOURNAL}"),
+    );
+    assert_eq!(parsed.errors, 2);
+    assert_eq!(parsed.entries.len(), 1);
+}
+
+#[test]
+fn journal_is_opaque_to_other_descendants() {
+    for profile in [ForkProfile::prime(), ForkProfile::gjc()] {
+        let parsed = journal_output(profile, &format!("{JOURNAL}\n{{\"type\":\"model_usage\"}}"));
+        assert_eq!(parsed.errors, 0);
+        assert!(parsed.entries.is_empty());
+    }
+}
+
+#[test]
+fn omp_journal_tan_replay_preserves_the_priced_call_in_either_order() {
+    let copy = JOURNAL.replace("0.25", "0");
+    for records in [format!("{JOURNAL}\n{copy}"), format!("{copy}\n{JOURNAL}")] {
+        let parsed = journal_output(ForkProfile::omp(), &records);
+        assert_eq!(parsed.errors, 0);
+        let mut calls = crate::core::DedupAccumulator::new();
+        calls.extend(parsed.entries);
+        let (rows, skipped) = calls.finalize();
+        assert_eq!((rows.len(), skipped), (1, 1));
+        assert_eq!(rows[0].recorded_cost_usd, Some(0.25));
+    }
+}
