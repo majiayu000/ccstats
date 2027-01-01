@@ -177,9 +177,7 @@ impl Source for Selection<'_> {
         timezone: Timezone,
     ) -> (Vec<PathBuf>, usize) {
         let files = self.files.clone();
-        // Preserve the default Source behavior for any watermark-backed
-        // selection. Native Claude/Codex reports currently use per-file caching.
-        if self.cache_policy() == crate::source::CachePolicy::Watermark {
+        if !self.source.prune_by_file_dates() {
             return (files, 0);
         }
         (

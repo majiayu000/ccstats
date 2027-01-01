@@ -97,6 +97,12 @@ impl Source for ClaudeSource {
         crate::source::session_reader::diagnose(agent_sessions::Agent::ClaudeCode)
     }
 
+    fn prune_by_file_dates(&self) -> bool {
+        // Restored transcripts can have arbitrary mtimes and names. Use the
+        // cached event bounds or filter parsed entries in the report timezone.
+        false
+    }
+
     fn find_files(&self) -> (Vec<PathBuf>, usize) {
         crate::source::session_reader::discover(agent_sessions::Agent::ClaudeCode)
     }
