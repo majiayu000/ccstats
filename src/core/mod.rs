@@ -7,6 +7,8 @@ mod aggregator_endpoint_tests;
 mod aggregator_session_tests;
 #[cfg(test)]
 mod all_source_provenance_tests;
+mod codex_tiers;
+pub(crate) use codex_tiers::CodexTier;
 mod dedup;
 mod tool_aggregator;
 mod tool_types;
@@ -24,6 +26,6 @@ pub(crate) use tool_types::ToolStats;
 pub(crate) use tool_types::{ToolCall, ToolCallIdentity, ToolSummary};
 pub(crate) use types::{
     BlockStats, ClaudeDiagnostics, CostKind, CostTokens, DataQuality, DateFilter, DayStats,
-    Endpoint, EndpointStats, LoadResult, ProjectStats, RawEntry, ResponseTiming, SessionStats,
+    Endpoint, EndpointStats, LoadResult, ProjectStats, RawEntry, ResponseInfo, SessionStats,
     SpeedSamples, Stats, apply_real_token_totals_for_all_source,
 };

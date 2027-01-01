@@ -333,7 +333,8 @@ pub(super) fn parse_file_with_quality(
             .gateway_identity
             .as_ref()
             .filter(|_| event.message_id.as_deref() == super::gateway::id());
-        let response = Some(crate::core::ResponseTiming {
+        let response = Some(crate::core::ResponseInfo {
+            codex_tier: None,
             output_tokens: output.saturating_add(reasoning),
             duration_ms: native
                 .response_start_ms

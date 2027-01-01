@@ -61,6 +61,8 @@ impl LongContextTokens {
 /// Token usage statistics
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub(crate) struct Stats {
+    #[serde(skip)]
+    pub(crate) codex_tiers: super::codex_tiers::TierStats,
     #[serde(default)]
     pub(crate) above_272k: LongContextTokens,
     #[serde(default)]
@@ -105,6 +107,7 @@ pub(crate) struct Stats {
 
 impl Stats {
     pub(crate) fn add(&mut self, other: &Stats) {
+        self.merge_codex_tiers(other);
         self.above_272k.add(&other.above_272k);
         self.above_100k.add(&other.above_100k);
         self.historical_luna.add(&other.historical_luna);
@@ -448,9 +451,11 @@ pub(crate) struct ClaudeDiagnostics {
     pub(crate) model_id: String,
 }
 
-/// One model response's generated tokens and wall-clock generation time.
+/// Timing and recorded settings for one model response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct ResponseTiming {
+pub(crate) struct ResponseInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) codex_tier: Option<super::CodexTier>,
     /// Tokens the model generated, visible output plus reasoning.
     pub(crate) output_tokens: i64,
     /// From the request trigger to the last generated content, including time
@@ -468,7 +473,7 @@ pub(crate) struct SpeedSamples {
 }
 
 impl SpeedSamples {
-    pub(crate) fn add(&mut self, model: &str, timing: ResponseTiming) {
+    pub(crate) fn add(&mut self, model: &str, timing: ResponseInfo) {
         match timing.duration_ms.filter(|ms| *ms > 0) {
             Some(ms) if timing.output_tokens > 0 => self.rates.push((
                 model.to_owned(),
@@ -495,7 +500,7 @@ pub(crate) struct RawEntry {
     /// Set on records that represent one model response, for sources whose
     /// capabilities declare `has_response_timing`.
     #[serde(default)]
-    pub(crate) response: Option<ResponseTiming>,
+    pub(crate) response: Option<ResponseInfo>,
     /// UTC timestamp string
     pub(crate) timestamp: String,
     /// Timestamp in milliseconds for ordering
@@ -562,6 +567,9 @@ impl RawEntry {
             .saturating_add(self.cache_read)
             .saturating_add(self.reasoning_tokens);
         let mut stats = Stats {
+            codex_tiers: super::codex_tiers::TierStats::from(
+                self.response.and_then(|r| r.codex_tier),
+            ),
             above_272k: LongContextTokens::default(),
             above_100k: LongContextTokens::default(),
             historical_luna: HistoricalLunaTokens::default(),

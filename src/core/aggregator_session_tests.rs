@@ -1,4 +1,4 @@
-use super::{RawEntry, ResponseTiming, aggregate_sessions_map};
+use super::{RawEntry, ResponseInfo, aggregate_sessions_map};
 
 fn entry(key: &str, model: &str, second: i64) -> RawEntry {
     let mut row: RawEntry = serde_json::from_value(serde_json::json!({
@@ -22,7 +22,8 @@ fn entry(key: &str, model: &str, second: i64) -> RawEntry {
 #[test]
 fn session_aggregation_preserves_identity_times_and_timed_models() {
     let mut timed = entry("project:a", "alpha", 5);
-    timed.response = Some(ResponseTiming {
+    timed.response = Some(ResponseInfo {
+        codex_tier: None,
         output_tokens: 5,
         duration_ms: Some(500),
     });

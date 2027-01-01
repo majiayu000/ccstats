@@ -44,6 +44,26 @@ table in the README is the recommended first-run set.
 `kimchi`, `gjc`, `prime`, `omp`, `copilot`, `goose`, `dsh`, …) selects one
 source. `--source all` merges every registered source.
 
+## Codex recorded service tiers
+
+In `codex daily|weekly|monthly --json --breakdown` and `codex session --json --details`,
+each local Codex model in `breakdown` includes `tier_breakdowns`. Each row has
+`service_tier`, `requests`, the same token components as the model, and
+`total_tokens`. For example, 700 input tokens can split into 100 `unknown`,
+200 `default`, and 400 `priority`.
+
+The latest `event_msg` of type `thread_settings_applied` sets the tier for
+subsequent usage in log order. We retain `thread_settings.service_tier` values
+`default`, `priority`, `standard`, `fast`, `flex`, and `ultrafast` as recorded.
+Missing or unsupported values are `unknown`, not a default inferred from
+configuration. Among copies already identified as one request, a recorded
+tier fills missing evidence; conflicting values become `unknown`. Existing
+request identities and archive rules are unchanged. No split is shown for
+models with incomplete source coverage, such as mixed-source model rows.
+
+These are recorded settings, not confirmation of a billed tier. Prices,
+model costs, plain session JSON, tables and CSV are unchanged.
+
 ## Codex compressed usage logs
 
 Ordinary Codex usage reports and detailed session reports also read native

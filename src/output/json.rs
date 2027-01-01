@@ -90,6 +90,7 @@ fn build_period_entry(
         for (model, model_stats) in &stats.models {
             let mut model_obj = token_usage_json(model_stats, options.supports_cache_read);
             model_obj["model"] = serde_json::json!(model);
+            model_stats.attach_codex_tiers(&mut model_obj);
             if options.show_cost {
                 let cost = calculate_display_cost(
                     model_stats,

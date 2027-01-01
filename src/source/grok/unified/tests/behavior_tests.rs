@@ -178,11 +178,13 @@ fn ledger_keeps_model_elapsed_time_for_output_speed() {
     assert_eq!(
         timings,
         [
-            Some(ResponseTiming {
+            Some(ResponseInfo {
+                codex_tier: None,
                 output_tokens: 176,
                 duration_ms: Some(4370)
             }),
-            Some(ResponseTiming {
+            Some(ResponseInfo {
+                codex_tier: None,
                 output_tokens: 10,
                 duration_ms: None
             }),

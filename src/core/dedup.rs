@@ -14,6 +14,8 @@ pub(crate) fn source_wide_message_id(source: &str, message_id: &str) -> String {
 
 /// Trait for entries that can be deduplicated
 pub(crate) trait Deduplicatable {
+    /// Combine evidence without changing which record wins.
+    fn reconcile_metadata(&mut self, _other: &mut Self) {}
     fn timestamp_ms(&self) -> i64;
     fn has_stop_reason(&self) -> bool;
     fn message_id(&self) -> Option<&str>;
@@ -23,6 +25,16 @@ pub(crate) trait Deduplicatable {
 }
 
 impl Deduplicatable for RawEntry {
+    fn reconcile_metadata(&mut self, other: &mut Self) {
+        if let (Some(a), Some(b)) = (&mut self.response, &mut other.response)
+            && let (Some(left), Some(right)) = (a.codex_tier, b.codex_tier)
+        {
+            let merged = Some(left.merge(right));
+            a.codex_tier = merged;
+            b.codex_tier = merged;
+        }
+    }
+
     fn timestamp_ms(&self) -> i64 {
         self.timestamp_ms
     }
@@ -90,7 +102,8 @@ impl<T: Deduplicatable> CandidateState<T> {
         }
     }
 
-    fn update(&mut self, entry: T) {
+    fn update(&mut self, mut entry: T) {
+        self.latest.reconcile_metadata(&mut entry);
         let entry_ts = entry.timestamp_ms();
         if entry_ts > self.latest.timestamp_ms() {
             // Move completed latest into the completed slot before replacing it.

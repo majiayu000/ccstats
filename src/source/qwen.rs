@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::consts::DATE_FORMAT;
-use crate::core::{CostKind, Endpoint, RawEntry, ResponseTiming};
+use crate::core::{CostKind, Endpoint, RawEntry, ResponseInfo};
 use crate::source::{Capabilities, ParseOutput, Source};
 use crate::utils::{Timezone, epoch_millis};
 
@@ -155,7 +155,8 @@ fn entry_from_record(
     Ok(Some(RawEntry {
         agent_version: None,
         claude_diagnostics: None,
-        response: Some(ResponseTiming {
+        response: Some(ResponseInfo {
+            codex_tier: None,
             output_tokens: record.output_tokens.saturating_add(record.thoughts_tokens),
             duration_ms: record.api_duration_ms,
         }),
@@ -285,7 +286,8 @@ mod tests {
         assert_eq!(entry.reasoning_tokens, 10);
         assert_eq!(
             entry.response,
-            Some(ResponseTiming {
+            Some(ResponseInfo {
+                codex_tier: None,
                 output_tokens: 30,
                 duration_ms: Some(50)
             })

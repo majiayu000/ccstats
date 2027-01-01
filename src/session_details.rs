@@ -79,7 +79,7 @@ fn metadata(agent: Agent, path: &Path) -> NativeMetadata {
 
 fn model_json(model: &str, stats: &Stats, pricing: &PricingDb) -> Value {
     let cost = calculate_cost(stats, model, pricing);
-    json!({
+    let mut row = json!({
         "model": model,
         "input_tokens": stats.input_tokens,
         "output_tokens": stats.output_tokens,
@@ -90,7 +90,9 @@ fn model_json(model: &str, stats: &Stats, pricing: &PricingDb) -> Value {
         "requests": stats.count,
         "cost": cost.is_finite().then_some(cost),
         "pricing_source": pricing_source_for_model_stats(model, stats, pricing).as_str(),
-    })
+    });
+    stats.attach_codex_tiers(&mut row);
+    row
 }
 
 fn session_json(session: &SessionStats, metadata: &NativeMetadata, pricing: &PricingDb) -> Value {

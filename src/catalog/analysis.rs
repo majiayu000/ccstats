@@ -580,7 +580,8 @@ mod tests {
         let context = analysis_context(&options).unwrap();
         let timed = |model: &str, output_tokens: i64, duration_ms: Option<i64>| {
             let mut entry = entry("2026-09-02T02:00:00Z", model, "/work/app", 1);
-            entry.response = Some(crate::core::ResponseTiming {
+            entry.response = Some(crate::core::ResponseInfo {
+                codex_tier: None,
                 output_tokens,
                 duration_ms,
             });

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::consts::{DATE_FORMAT, UNKNOWN};
-use crate::core::{CostKind, Endpoint, RawEntry, ResponseTiming, source_wide_message_id};
+use crate::core::{CostKind, Endpoint, RawEntry, ResponseInfo, source_wide_message_id};
 use crate::source::{Capabilities, ParseOutput, Source, SourceDiagnostic};
 use crate::utils::{Timezone, epoch_millis};
 
@@ -486,7 +486,8 @@ fn parse_entry(
 /// The message is stamped when its stream starts and the entry when the
 /// finished message is appended.
 fn timed(mut entry: RawEntry, started: Option<&serde_json::Value>) -> RawEntry {
-    entry.response = Some(ResponseTiming {
+    entry.response = Some(ResponseInfo {
+        codex_tier: None,
         output_tokens: entry.output_tokens.saturating_add(entry.reasoning_tokens),
         duration_ms: started
             .and_then(serde_json::Value::as_i64)
@@ -770,12 +771,14 @@ mod tests {
         assert_eq!(
             timings,
             [
-                Some(ResponseTiming {
+                Some(ResponseInfo {
+                    codex_tier: None,
                     output_tokens: 200,
                     duration_ms: Some(4_000)
                 }),
                 // Without the stream-start stamp the response cannot be timed.
-                Some(ResponseTiming {
+                Some(ResponseInfo {
+                    codex_tier: None,
                     output_tokens: 50,
                     duration_ms: None
                 }),
