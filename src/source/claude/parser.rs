@@ -418,6 +418,14 @@ fn normalize_model_name(model: &str) -> String {
 }
 
 fn derive_project_path(path: &Path) -> String {
+    // Discovery starts at <config>/projects. Both the config's ancestors
+    // and the project name itself may also be named "projects".
+    let root = session_reader::roots(Agent::ClaudeCode).claude;
+    let path = root
+        .as_deref()
+        .and_then(|dir| path.strip_prefix(dir).ok())
+        .filter(|relative| relative.starts_with("projects"))
+        .unwrap_or(path);
     let mut components = path.parent().into_iter().flat_map(Path::components);
     while let Some(component) = components.next() {
         if component.as_os_str() == "projects" {

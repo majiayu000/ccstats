@@ -15,19 +15,35 @@ use super::tool_parser::parse_tool_calls;
 /// Claude data source
 pub(crate) struct ClaudeSource {
     accounting_diagnostics: bool,
+    partition: std::sync::OnceLock<String>,
 }
 
 impl ClaudeSource {
     pub(crate) fn new() -> Self {
         Self {
             accounting_diagnostics: false,
+            partition: std::sync::OnceLock::new(),
         }
     }
 
     pub(crate) fn with_accounting_diagnostics() -> Self {
         Self {
             accounting_diagnostics: true,
+            ..Self::new()
         }
+    }
+
+    fn partition_for(&self, base: &str) -> &str {
+        self.partition.get_or_init(|| {
+            // Cache keys already contain the absolute file path. Root depth
+            // distinguishes overlapping config roots without storing another path.
+            let depth = agent_sessions::Roots::from_env_for(agent_sessions::Agent::ClaudeCode)
+                .ok()
+                .and_then(|roots| roots.claude)
+                .and_then(|root| std::path::absolute(root).ok())
+                .map_or(0, |root| root.components().count());
+            format!("{base}:project-v2:{depth}")
+        })
     }
 }
 
@@ -87,9 +103,9 @@ impl Source for ClaudeSource {
             format!("{}:diagnose-v1:details-v1", agent_sessions::VERSION)
         });
         if self.accounting_diagnostics {
-            &DETAILS
+            self.partition_for(&DETAILS)
         } else {
-            &BASE
+            self.partition_for(&BASE)
         }
     }
 
