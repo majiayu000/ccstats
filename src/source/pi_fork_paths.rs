@@ -73,7 +73,19 @@ fn find_jsonl(root: &Path) -> (Vec<PathBuf>, usize) {
     (files, errors)
 }
 
-fn session_header(path: &Path) -> Option<serde_json::Value> {
+#[derive(Clone, Copy)]
+pub(super) enum HeaderFormat {
+    Legacy,
+    Omp,
+}
+
+fn session_header(path: &Path, format: HeaderFormat) -> Option<serde_json::Value> {
+    if matches!(format, HeaderFormat::Omp) {
+        let mut reader = std::io::BufReader::new(fs::File::open(path).ok()?);
+        let (header, _) =
+            super::pi_fork_schema::SessionHeader::read(&mut reader, 3, true).ok()??;
+        return Some(serde_json::json!({"id":header.id, "parentSession":header.parent_session}));
+    }
     let content = fs::read_to_string(path).ok()?;
     let mut lines = content.lines().filter(|line| !line.trim().is_empty());
     let mut header: serde_json::Value = serde_json::from_str(lines.next()?).ok()?;
@@ -110,7 +122,11 @@ fn artifact_owner(path: &Path) -> PathBuf {
     owner
 }
 
-fn parent_session_file(owner: &Path, parent_session: &str) -> Option<PathBuf> {
+fn parent_session_file(
+    owner: &Path,
+    parent_session: &str,
+    format: HeaderFormat,
+) -> Option<PathBuf> {
     let candidate = PathBuf::from(parent_session);
     let candidate = if candidate.is_absolute() {
         candidate
@@ -123,7 +139,7 @@ fn parent_session_file(owner: &Path, parent_session: &str) -> Option<PathBuf> {
 
     let sessions_root = owner.parent()?.parent()?;
     find_jsonl(sessions_root).0.into_iter().find(|path| {
-        session_header(path)
+        session_header(path, format)
             .and_then(|header| header["id"].as_str().map(str::to_owned))
             .is_some_and(|id| id == parent_session)
     })
@@ -136,7 +152,7 @@ pub(super) fn inherited_project_path(path: &Path, parent_session: Option<&str>) 
     }
     let mut next_parent = parent_session.map(str::to_owned);
     for _ in 0..32 {
-        let header = session_header(&owner)?;
+        let header = session_header(&owner, HeaderFormat::Legacy)?;
         let cwd = header["cwd"].as_str()?.to_string();
         let parent = next_parent
             .take()
@@ -144,7 +160,7 @@ pub(super) fn inherited_project_path(path: &Path, parent_session: Option<&str>) 
         let Some(parent) = parent else {
             return Some(cwd);
         };
-        let Some(parent_file) = parent_session_file(&owner, &parent) else {
+        let Some(parent_file) = parent_session_file(&owner, &parent, HeaderFormat::Legacy) else {
             return Some(cwd);
         };
         owner = artifact_owner(&parent_file);
@@ -153,13 +169,14 @@ pub(super) fn inherited_project_path(path: &Path, parent_session: Option<&str>) 
 }
 
 pub(super) fn parent_transcript(path: &Path, parent_session: &str) -> Option<PathBuf> {
-    parent_session_file(&artifact_owner(path), parent_session)
+    parent_session_file(&artifact_owner(path), parent_session, HeaderFormat::Legacy)
 }
 
 pub(super) fn linked_child_transcript(
     path: &Path,
     parent_session: Option<&str>,
     child_id: &str,
+    format: HeaderFormat,
 ) -> Option<PathBuf> {
     let direct = path.with_extension("").join(format!("{child_id}.jsonl"));
     if direct.is_file() {
@@ -172,11 +189,11 @@ pub(super) fn linked_child_transcript(
         if child.is_file() {
             return Some(child);
         }
-        let header = session_header(&owner)?;
+        let header = session_header(&owner, format)?;
         let parent = next_parent
             .take()
             .or_else(|| header["parentSession"].as_str().map(str::to_owned))?;
-        owner = artifact_owner(&parent_session_file(&owner, &parent)?);
+        owner = artifact_owner(&parent_session_file(&owner, &parent, format)?);
     }
     None
 }
