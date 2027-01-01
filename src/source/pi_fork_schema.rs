@@ -22,6 +22,10 @@ pub(super) enum SessionRecord {
         timestamp: String,
         message: AssistantEnvelope,
     },
+    // Decode the payload only for OMP. Other forks treat this as an
+    // unknown record even when it doesn't match OMP's schema.
+    #[serde(rename = "model_usage")]
+    ModelUsage(serde_json::Value),
     #[serde(rename = "header_patch")]
     HeaderPatch { patch: HeaderPatch },
     #[serde(rename = "entry_patch")]
@@ -55,9 +59,42 @@ pub(super) struct EntryPatch {
 
 #[derive(Debug)]
 pub(super) struct SessionEntry {
+    pub(super) off_transcript: bool,
     pub(super) id: String,
     pub(super) timestamp: String,
     pub(super) message: AssistantEnvelope,
+}
+
+/// The optional role here names a model tier (e.g. "smol"), not a speaker.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OmpModelUsage {
+    id: String,
+    timestamp: String,
+    provider: String,
+    model: String,
+    usage: ForkUsage,
+    stop_reason: Option<String>,
+}
+
+impl From<OmpModelUsage> for SessionEntry {
+    fn from(call: OmpModelUsage) -> Self {
+        Self {
+            off_transcript: true,
+            id: call.id,
+            timestamp: call.timestamp,
+            message: AssistantEnvelope {
+                role: "assistant".into(),
+                provider: Some(call.provider),
+                model: Some(call.model),
+                timestamp: None,
+                usage: Some(call.usage),
+                stop_reason: call.stop_reason,
+                tool_name: None,
+                details: None,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -127,6 +164,60 @@ pub(super) struct TaskResult {
 pub(super) struct PrimeAttribution {
     pub(super) aggregate: Option<ForkUsage>,
     pub(super) children: Vec<ForkUsage>,
+}
+
+pub(super) struct UsageContext<'a> {
+    pub(super) off_transcript: bool,
+    pub(super) entry_id: &'a str,
+    pub(super) entry_timestamp: &'a str,
+    pub(super) message_timestamp: Option<i64>,
+    pub(super) provider: Option<&'a str>,
+    pub(super) model: Option<&'a str>,
+    pub(super) stop_reason: Option<String>,
+    pub(super) call_count: i64,
+}
+
+impl UsageContext<'_> {
+    pub(super) fn timestamp(&self) -> Result<jiff::Timestamp, &'static str> {
+        if let Some(timestamp_ms) = self.message_timestamp {
+            return jiff::Timestamp::from_millisecond(timestamp_ms)
+                .map_err(|_| "invalid message timestamp");
+        }
+        self.entry_timestamp
+            .parse()
+            .map_err(|_| "invalid entry timestamp")
+    }
+
+    pub(super) fn identity(
+        &self,
+        timestamp_ms: i64,
+        usage: &ForkUsage,
+        normalized: &NormalizedUsage,
+    ) -> Result<String, &'static str> {
+        // /tan copies OMP journal calls with the same ID and tokens but clears spend.
+        let (prefix, cost_key) = if self.off_transcript {
+            if self.entry_id.trim().is_empty() {
+                return Err("model_usage is missing id");
+            }
+            ("model_usage:", None)
+        } else {
+            ("", normalized.recorded_cost_usd)
+        };
+        Ok(format!(
+            "{prefix}{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}",
+            self.entry_id,
+            timestamp_ms,
+            self.provider.unwrap_or_default(),
+            self.model.unwrap_or_default(),
+            usage.input,
+            usage.output,
+            usage.cache_read,
+            usage.cache_write,
+            normalized.reasoning,
+            normalized.cache_creation_1h,
+            cost_key.map(f64::to_bits)
+        ))
+    }
 }
 
 pub(super) struct NormalizedUsage {
