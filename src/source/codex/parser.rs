@@ -1,5 +1,6 @@
 //! Codex native events projected into ccstats accounting and scope policy.
 use super::config::CodexScope;
+use crate::core::CodexTier;
 use crate::source::session_reader;
 use crate::utils::epoch_millis;
 use crate::{
@@ -319,6 +320,7 @@ struct Pending {
 /// without generated items, or a response without a trigger, has no duration.
 #[derive(Default)]
 struct ResponseClock {
+    tier: CodexTier,
     trigger_ms: Option<i64>,
     pending: Option<Pending>,
     previous_end_ms: Option<i64>,
@@ -360,6 +362,23 @@ impl ResponseClock {
 impl session_reader::LineObserver for ResponseClock {
     fn observe(&mut self, line: &[u8]) {
         let head = NativeHead::read(line);
+        if head.payload_kind.as_deref() == Some("thread_settings_applied") {
+            // NativeHead stops at payload; validate the envelope separately
+            // for settings, including logs with reordered JSON keys.
+            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(line)
+                && value["type"] == "event_msg"
+            {
+                self.tier = match value["payload"]["thread_settings"]["service_tier"].as_str() {
+                    Some("default") => CodexTier::Default,
+                    Some("priority") => CodexTier::Priority,
+                    Some("standard") => CodexTier::Standard,
+                    Some("fast") => CodexTier::Fast,
+                    Some("flex") => CodexTier::Flex,
+                    Some("ultrafast") => CodexTier::Ultrafast,
+                    _ => CodexTier::Unknown,
+                };
+            }
+        }
         self.on_bare_event = head.kind.as_deref() == Some("event_msg") && !head.object_payload;
         let Some(at) = head
             .timestamp
@@ -450,13 +469,16 @@ fn parse_mode(
         if let Event::Meta(m) = &event.value
             && event.record_type.as_deref() == Some("session_meta")
         {
+            clock.borrow_mut().tier = CodexTier::Unknown;
             projection.metadata(m);
         } else if included(scope, projection.origin) {
             match projection.entry(event) {
                 Ok(Some(mut entry)) => {
-                    entry.response = Some(crate::core::ResponseTiming {
+                    let mut clock = clock.borrow_mut();
+                    entry.response = Some(crate::core::ResponseInfo {
+                        codex_tier: Some(clock.tier),
                         output_tokens: entry.output_tokens.saturating_add(entry.reasoning_tokens),
-                        duration_ms: clock.borrow_mut().finish(),
+                        duration_ms: clock.finish(),
                     });
                     out.entries.push(entry);
                 }

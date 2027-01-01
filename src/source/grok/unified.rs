@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::consts::{DATE_FORMAT, UNKNOWN};
-use crate::core::{CostKind, RawEntry, ResponseTiming};
+use crate::core::{CostKind, RawEntry, ResponseInfo};
 use crate::source::ParseOutput;
 use crate::utils::{Timezone, epoch_millis};
 
@@ -548,7 +548,8 @@ pub(super) fn records_to_parse_output(
                 claude_diagnostics: None,
                 // `completion_tokens` includes reasoning, matching Grok's own
                 // `tokens_per_sec`; elapsed time here also includes time to first token.
-                response: Some(ResponseTiming {
+                response: Some(ResponseInfo {
+                    codex_tier: None,
                     output_tokens: completion_tokens,
                     duration_ms: record.model_elapsed_ms,
                 }),

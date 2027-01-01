@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::consts::{DATE_FORMAT, UNKNOWN};
-use crate::core::{CostKind, Endpoint, RawEntry, ResponseTiming, source_wide_message_id};
+use crate::core::{CostKind, Endpoint, RawEntry, ResponseInfo, source_wide_message_id};
 use crate::source::{Capabilities, ParseOutput, Source};
 use crate::utils::Timezone;
 
@@ -235,7 +235,8 @@ fn chat_entry(record: &Value, timezone: Timezone) -> Result<Option<RawEntry>, &'
         agent_version: None,
         claude_diagnostics: None,
         // A chat span covers one model call, from request to last streamed token.
-        response: Some(ResponseTiming {
+        response: Some(ResponseInfo {
+            codex_tier: None,
             output_tokens: output_total,
             duration_ms: end_ms.map(|end_ms| end_ms - start_ms),
         }),
@@ -355,7 +356,8 @@ mod tests {
         // No end time: the call cannot be timed.
         assert_eq!(
             entry.response,
-            Some(ResponseTiming {
+            Some(ResponseInfo {
+                codex_tier: None,
                 output_tokens: 20,
                 duration_ms: None
             })
@@ -371,7 +373,8 @@ mod tests {
         let entry = chat_entry(&record, Timezone::UTC).unwrap().unwrap();
         assert_eq!(
             entry.response,
-            Some(ResponseTiming {
+            Some(ResponseInfo {
+                codex_tier: None,
                 output_tokens: 200,
                 duration_ms: Some(2_500)
             })
