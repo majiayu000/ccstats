@@ -115,7 +115,7 @@ struct Projection {
     reason = "one internal projection boundary for already loaded facts"
 )]
 fn project_entries(
-    mut entries: Vec<RawEntry>,
+    entries: Vec<RawEntry>,
     skipped: i64,
     errors: usize,
     options: &SummaryOptions,
@@ -124,7 +124,7 @@ fn project_entries(
     projection: Projection,
     display_name: &str,
 ) -> Result<UsageAnalysis, SdkError> {
-    let cache_read = projection.cache_read;
+    let mut entries = crate::core::model_entries_for(entries, filter.model.as_deref());
     let available_models = entries
         .iter()
         .map(|entry| entry.model.clone())
@@ -181,11 +181,11 @@ fn project_entries(
         parse_error_entries: errors,
     };
     let projects = project_sessions(entries, options.source, context, projection);
-    let points = daily_points(days, context, cache_read);
+    let points = daily_points(days, context, projection.cache_read);
     let (since, until) = options.range.resolve(context.as_of_date)?;
     Ok(UsageAnalysis {
         summary: AnalysisSummary {
-            metrics: usage_metrics(&total.stats, &total.models, context, cache_read),
+            metrics: usage_metrics(&total.stats, &total.models, context, projection.cache_read),
             valid_entries: quality.valid_entries,
             parse_error_entries: errors,
             skipped_entries: skipped,
@@ -213,7 +213,7 @@ fn project_entries(
             .into_iter()
             .map(|(hour, (_, stats))| HourlyUsagePoint {
                 hour,
-                tokens: token_breakdown(&stats, cache_read),
+                tokens: token_breakdown(&stats, projection.cache_read),
                 records: stats.records,
             })
             .collect(),
@@ -365,6 +365,60 @@ mod tests {
             "model": model, "input_tokens": tokens, "output_tokens": 0, "cache_creation": 0, "cache_read": 0, "reasoning_tokens": 0,
             "stop_reason": "complete"
         })).unwrap()
+    }
+
+    #[test]
+    fn advisor_filters_count_the_source_message_once() {
+        use crate::source::{ClaudeSource, Source};
+        let options = SummaryOptions {
+            source: UsageSource::Claude,
+            timezone: Some("UTC".into()),
+            offline: true,
+            ..SummaryOptions::default()
+        };
+        let context = analysis_context(&options).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.jsonl");
+        let advisor = serde_json::json!({"type":"advisor_message","model":"claude-opus-4-7","input_tokens":7});
+        let row = serde_json::json!({"type":"assistant","timestamp":"2026-05-22T12:00:00Z",
+            "message":{"id":"m","model":"claude-sonnet-4-6","usage":{"input_tokens":100,"iterations":[advisor,advisor]}}});
+        std::fs::write(&path, row.to_string()).unwrap();
+        let entries = ClaudeSource::new()
+            .parse_file(&path, context.timezone, false)
+            .entries;
+        for (model, tokens) in [
+            (None, 114),
+            (Some("opus-4-7"), 14),
+            (Some("sonnet-4-6"), 100),
+        ] {
+            let result = project_entries(
+                entries.clone(),
+                0,
+                0,
+                &options,
+                &AnalysisFilter {
+                    model: model.map(str::to_owned),
+                    project: None,
+                },
+                &context,
+                Projection {
+                    cache_read: true,
+                    response_timing: true,
+                },
+                "Claude",
+            )
+            .unwrap();
+            assert_eq!(result.summary.metrics.tokens.total_tokens, tokens);
+            assert_eq!(result.summary.valid_entries, 1);
+            assert_eq!(result.hourly[0].records, 1);
+            assert_eq!(
+                result.projects.projects[0].sessions[0]
+                    .metrics
+                    .tokens
+                    .total_tokens,
+                tokens
+            );
+        }
     }
 
     #[test]

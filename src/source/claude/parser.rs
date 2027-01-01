@@ -20,6 +20,7 @@ struct NativeContext {
     turn_start_ms: Option<i64>,
     compactions: Vec<i64>,
     speed: ResponseClock,
+    advisors: Vec<crate::core::AdvisorUsage>,
     gateway_identity: Option<super::gateway::Identity>,
     /// Trigger time of the response on the most recently observed line.
     response_start_ms: Option<i64>,
@@ -41,6 +42,7 @@ struct NativeHeader {
 
 #[derive(serde::Deserialize)]
 struct HeaderMessage {
+    usage: Option<super::advisor::Usage>,
     id: Option<String>,
     model: Option<String>,
 }
@@ -139,7 +141,13 @@ fn millis(timestamp: Option<&str>) -> Option<i64> {
 
 impl session_reader::LineObserver for NativeContext {
     fn observe(&mut self, bytes: &[u8]) {
+        // read_until probes EOF before emitting an unterminated final line.
+        // An empty buffer is not a new record; preserve its native metadata.
+        if bytes.is_empty() {
+            return;
+        }
         self.response_start_ms = None;
+        self.advisors.clear();
         self.gateway_identity =
             super::gateway::id().map(|_| serde_json::from_slice(bytes).unwrap_or_default());
         let (kind, subtype, timestamp) = match serde_json::from_slice::<NativeHeader>(bytes) {
@@ -150,6 +158,9 @@ impl session_reader::LineObserver for NativeContext {
                     header.subtype.clone(),
                     header.timestamp.clone(),
                 );
+                if let Some(usage) = header.message.as_ref().and_then(|m| m.usage.as_ref()) {
+                    self.advisors = usage.advisors();
+                }
                 self.response_start_ms = self.speed.observe(header, at_ms);
                 fields
             }
@@ -329,6 +340,7 @@ pub(super) fn parse_file_with_quality(
         }
         // Without a stop reason the usage is a streaming snapshot (subagent
         // transcripts often keep only that), not the response's final count.
+        let advisors = std::mem::take(&mut native.advisors);
         let gateway = native
             .gateway_identity
             .as_ref()
@@ -344,6 +356,7 @@ pub(super) fn parse_file_with_quality(
             agent_version: agent_version.clone(),
             response,
             claude_diagnostics: Some(crate::core::ClaudeDiagnostics {
+                advisors,
                 turn: native.turn,
                 turn_start_ms: native.turn_start_ms,
                 is_subagent,
@@ -397,7 +410,7 @@ fn endpoint(value: agent_sessions::Endpoint) -> crate::core::Endpoint {
     }
 }
 
-fn normalize_model_name(model: &str) -> String {
+pub(super) fn normalize_model_name(model: &str) -> String {
     let mut name = model;
     if let Some(stripped) = name.strip_prefix("anthropic.") {
         name = stripped;

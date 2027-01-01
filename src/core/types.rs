@@ -437,6 +437,8 @@ pub(crate) struct EndpointStats {
 /// Claude-only evidence retained for local quota diagnostics.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ClaudeDiagnostics {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) advisors: Vec<super::AdvisorUsage>,
     pub(crate) turn: Option<u64>,
     pub(crate) turn_start_ms: Option<i64>,
     pub(crate) is_subagent: bool,
@@ -575,7 +577,8 @@ impl RawEntry {
                 .reported_total_tokens
                 .map_or(0, |total| total.saturating_sub(component_total)),
             count: call_count,
-            records: 1,
+            // A Claude advisor allocation is not a second source message.
+            records: i64::from(self.claude_diagnostics.is_none() || call_count != 0),
             skipped_chunks: 0,
             estimated_proxy: CostTokens::default(),
             recorded_cost_usd: 0.0,

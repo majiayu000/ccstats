@@ -81,11 +81,11 @@ impl Source for ClaudeSource {
     }
 
     fn cache_partition(&self) -> &str {
-        static BASE: std::sync::LazyLock<String> =
-            std::sync::LazyLock::new(|| format!("{}:diagnose-v1", agent_sessions::VERSION));
-        static DETAILS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-            format!("{}:diagnose-v1:details-v1", agent_sessions::VERSION)
+        static BASE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+            format!("{}:diagnose-v1:advisor-v1", agent_sessions::VERSION)
         });
+        static DETAILS: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{}:details-v1", BASE.as_str()));
         if self.accounting_diagnostics {
             &DETAILS
         } else {
