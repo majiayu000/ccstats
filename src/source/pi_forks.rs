@@ -12,8 +12,8 @@ use crate::utils::{Timezone, epoch_millis};
 use jiff::Timestamp;
 
 use super::pi_fork_paths::{
-    diagnose_omp_files, diagnose_prime_files, find_gjc_files, find_omp_files, find_prime_files,
-    inherited_project_path, linked_child_transcript, parent_transcript,
+    HeaderFormat, diagnose_omp_files, diagnose_prime_files, find_gjc_files, find_omp_files,
+    find_prime_files, inherited_project_path, linked_child_transcript, parent_transcript,
 };
 use super::pi_fork_schema::{
     ForkUsage, PrimeAttribution, SessionEntry, SessionHeader, SessionRecord,
@@ -114,6 +114,14 @@ macro_rules! source_impl {
 
             fn capabilities(&self) -> Capabilities {
                 capabilities($profile.has_reasoning)
+            }
+
+            fn cache_partition(&self) -> &str {
+                if $name == "omp" {
+                    "omp-title-v1"
+                } else {
+                    "default"
+                }
             }
 
             fn diagnose(&self) -> SourceDiagnostic {
@@ -410,9 +418,12 @@ fn task_residual_entry(
         if !seen_results.insert(result.id.clone()) {
             continue;
         }
-        let Some(child_path) =
-            linked_child_transcript(path, header.parent_session.as_deref(), &result.id)
-        else {
+        let Some(child_path) = linked_child_transcript(
+            path,
+            header.parent_session.as_deref(),
+            &result.id,
+            HeaderFormat::Legacy,
+        ) else {
             continue;
         };
         let child_output = parse_file(&child_path, timezone, false, ForkProfile::gjc());
@@ -545,8 +556,13 @@ fn validate_omp_task_children(
         if !result.usage.as_ref().is_some_and(ForkUsage::has_usage) {
             continue;
         }
-        let child = linked_child_transcript(path, header.parent_session.as_deref(), &result.id)
-            .ok_or("task child transcript is missing")?;
+        let child = linked_child_transcript(
+            path,
+            header.parent_session.as_deref(),
+            &result.id,
+            HeaderFormat::Omp,
+        )
+        .ok_or("task child transcript is missing")?;
         if parse_file(&child, timezone, false, ForkProfile::omp())
             .entries
             .is_empty()
@@ -738,55 +754,29 @@ fn parse_file(path: &Path, timezone: Timezone, debug: bool, profile: ForkProfile
             };
         }
     };
-    let mut lines = BufReader::new(file).lines().enumerate();
-    let mut header = loop {
-        let Some((line_index, line)) = lines.next() else {
-            return ParseOutput::default();
-        };
-        let line = match line {
-            Ok(line) => line,
-            Err(error) => {
-                if debug {
-                    eprintln!(
-                        "Failed to read {} line {}: {error}",
-                        path.display(),
-                        line_index + 1
-                    );
-                }
-                return ParseOutput {
-                    entries: Vec::new(),
-                    errors: 1,
-                };
+    let mut reader = BufReader::new(file);
+    let (mut header, consumed) = match SessionHeader::read(
+        &mut reader,
+        profile.session_version,
+        profile.source == "omp",
+    ) {
+        Ok(Some(header)) => header,
+        Ok(None) => return ParseOutput::default(),
+        Err(_) => {
+            if debug {
+                eprintln!(
+                    "Invalid {} session header in {}",
+                    profile.display_name,
+                    path.display()
+                );
             }
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<SessionHeader>(&line) {
-            Ok(header)
-                if header.entry_type == "session"
-                    && header.version == Some(profile.session_version)
-                    && !header.id.trim().is_empty()
-                    && !header.cwd.trim().is_empty() =>
-            {
-                break header;
-            }
-            Ok(_) | Err(_) => {
-                if debug {
-                    eprintln!(
-                        "Invalid {} session header in {}",
-                        profile.display_name,
-                        path.display()
-                    );
-                }
-                return ParseOutput {
-                    entries: Vec::new(),
-                    errors: 1,
-                };
-            }
+            return ParseOutput {
+                entries: Vec::new(),
+                errors: 1,
+            };
         }
     };
-
+    let lines = (consumed..).zip(reader.lines());
     let replayed = replay_records(lines, path, debug, profile, &mut header);
     if profile.source == "gjc"
         && let Some(project) = inherited_project_path(path, header.parent_session.as_deref())

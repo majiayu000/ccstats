@@ -13,6 +13,78 @@ pub(super) struct SessionHeader {
     pub(super) parent_session: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OmpTitle {
+    #[serde(rename = "type")]
+    kind: String,
+    v: u32,
+    #[serde(rename = "title")]
+    _title: String,
+    #[serde(rename = "updatedAt")]
+    _updated_at: String,
+    #[serde(default = "default_title_source")]
+    source: String,
+    pad: String,
+}
+
+// Omitted source is valid, but an explicit null or non-string is not.
+fn default_title_source() -> String {
+    "auto".into()
+}
+
+fn is_omp_title(line: &str) -> bool {
+    // The title is rewritten in place. The slot includes the LF and is measured in UTF-8 bytes.
+    line.len() == 256
+        && line.ends_with("}\n")
+        && serde_json::from_str::<OmpTitle>(line).is_ok_and(|slot| {
+            slot.kind == "title"
+                && slot.v == 1
+                && matches!(slot.source.as_str(), "auto" | "user")
+                && slot.pad.bytes().all(|b| b == b' ')
+        })
+}
+
+impl SessionHeader {
+    pub(super) fn read(
+        reader: &mut impl std::io::BufRead,
+        version: u32,
+        omp: bool,
+    ) -> std::io::Result<Option<(Self, usize)>> {
+        let mut line = String::new();
+        let mut count = 0;
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            count += 1;
+            if !line.trim().is_empty() {
+                break;
+            }
+        }
+        // Consume at most one physical first-line slot. A missing, blank or repeated
+        // second line fails the normal session validation below.
+        if omp && count == 1 && is_omp_title(&line) {
+            line.clear();
+            reader.read_line(&mut line)?;
+            count += 1;
+        }
+        let header: Self = serde_json::from_str(&line)?;
+        if header.entry_type != "session"
+            || header.version != Some(version)
+            || header.id.trim().is_empty()
+            || header.cwd.trim().is_empty()
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid session header",
+            ));
+        }
+        Ok(Some((header, count)))
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type")]
 pub(super) enum SessionRecord {
