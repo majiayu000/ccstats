@@ -122,7 +122,7 @@ Supported keys:
 | Cursor | `CURSOR_API_KEY` or `CURSOR_SESSION_TOKEN` | Admin API key or dashboard session cookie | No default; optional `CURSOR_USAGE_FILE` replay |
 | Grok | `GROK_HOME` | Grok root containing `sessions/` | `~/.grok` |
 | Kimi Code | `KIMI_CODE_HOME` | Kimi Code root containing `sessions/` | `~/.kimi-code` |
-| Gemini CLI | `GEMINI_CLI_HOME` | Gemini CLI root containing `tmp/` | `~/.gemini` |
+| Gemini CLI | `GEMINI_CLI_HOME` | Home `P`: read `P/.gemini/tmp/`. Use legacy `P/tmp/` only if the first path is missing, not empty or unreadable. | `~/.gemini/tmp/` |
 | Amp | `XDG_DATA_HOME` | User data root containing `amp/threads/` | `~/.local/share` |
 | Qwen Code | `QWEN_RUNTIME_DIR`, then `QWEN_HOME` | Qwen root containing `usage/` | `~/.qwen` |
 | Cline CLI | `CLINE_SESSION_DATA_DIR` | Cline session directory | `~/.cline/data/sessions` |

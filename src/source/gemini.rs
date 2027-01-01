@@ -3,7 +3,6 @@
 use crate::utils::glob_pattern;
 use crate::utils::paths as dirs;
 use std::collections::HashMap;
-use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -16,8 +15,8 @@ use crate::core::{CostKind, Endpoint, RawEntry};
 use crate::source::{Capabilities, ParseOutput, Source};
 use crate::utils::{Timezone, epoch_millis};
 
-const GEMINI_HOME_ENV: &str = "GEMINI_CLI_HOME";
-const DEFAULT_GEMINI_HOME: &str = ".gemini";
+mod home;
+use home::gemini_home;
 
 pub(crate) struct GeminiSource;
 
@@ -60,13 +59,6 @@ impl Source for GeminiSource {
 
     fn parse_file(&self, path: &Path, timezone: Timezone, debug: bool) -> ParseOutput {
         parse_gemini_file(path, timezone, debug)
-    }
-}
-
-fn gemini_home() -> Option<PathBuf> {
-    match env::var(GEMINI_HOME_ENV) {
-        Ok(value) if !value.trim().is_empty() => Some(PathBuf::from(value)),
-        Ok(_) | Err(_) => dirs::home_dir().map(|home| home.join(DEFAULT_GEMINI_HOME)),
     }
 }
 
