@@ -66,7 +66,7 @@ define_sources! {
     Grok => "grok", super::grok::GrokSource::new(),
     /// Kimi Code wire logs under `~/.kimi-code/sessions`, or `KIMI_CODE_HOME`.
     Kimi => "kimi", super::kimi::KimiSource::new(),
-    /// Gemini CLI chats under `~/.gemini/tmp`, or `GEMINI_CLI_HOME`.
+    /// Gemini CLI chats under `.gemini/tmp` relative to `GEMINI_CLI_HOME` or the user home.
     Gemini => "gemini", super::gemini::GeminiSource::new(),
     /// Amp thread logs under the XDG data directory.
     Amp => "amp", super::amp::AmpSource::new(),

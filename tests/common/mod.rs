@@ -15,6 +15,7 @@ const SOURCE_ENV_VARS: &[&str] = &[
     "DSH_HOME",
     "GROK_HOME",
     "GOOSE_PATH_ROOT",
+    "GEMINI_CLI_HOME",
     "GJC_CODING_AGENT_DIR",
     "GJC_CONFIG_DIR",
     "KIMI_CODE_HOME",

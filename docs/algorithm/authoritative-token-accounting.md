@@ -57,7 +57,7 @@ cost = "show"
 | Cursor | `CURSOR_API_KEY` / `CURSOR_SESSION_TOKEN` | Cursor usage API credentials | 无默认值；可用 `CURSOR_USAGE_FILE` 回放 |
 | Grok | `GROK_HOME` | 包含 `sessions/` 的 Grok 根目录 | `~/.grok` |
 | Kimi Code | `KIMI_CODE_HOME` | 包含 `sessions/` 的 Kimi 根目录 | `~/.kimi-code` |
-| Gemini CLI | `GEMINI_CLI_HOME` | 包含 `tmp/` 的 Gemini 根目录 | `~/.gemini` |
+| Gemini CLI | `GEMINI_CLI_HOME` | 主目录 `P`：读取 `P/.gemini/tmp/`。仅当该路径不存在时兼容旧路径 `P/tmp/`，目录为空或不可读时不回退。 | `~/.gemini/tmp/` |
 | Amp | `XDG_DATA_HOME` | 包含 `amp/threads/` 的用户数据根目录 | `~/.local/share` |
 | Qwen Code | `QWEN_RUNTIME_DIR`，其次 `QWEN_HOME` | 包含 `usage/` 的 Qwen 根目录 | `~/.qwen` |
 | Cline CLI | `CLINE_SESSION_DATA_DIR`，另支持 `CLINE_DATA_DIR`、`CLINE_DIR` | Cline session 目录或数据根目录 | `~/.cline/data/sessions` |
