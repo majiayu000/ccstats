@@ -609,19 +609,24 @@ pub(crate) trait Source: Send + Sync {
     /// Find all data files for this source
     fn find_files(&self) -> (Vec<PathBuf>, usize);
 
-    /// Find files and count discovery failures for a requested date range.
-    /// Remote sources may bound API requests; local logs prune by filename date and mtime.
+    /// Whether filenames and mtimes can narrow the set of candidate files.
     /// `SQLite` main files may be old while recent records are still in a WAL.
+    fn prune_by_file_dates(&self) -> bool {
+        self.cache_policy() != cache::CachePolicy::Watermark
+    }
+
+    /// Find files and count discovery failures for a requested date range.
+    /// Remote sources may bound API requests.
     fn find_files_for_filter(
         &self,
         filter: &DateFilter,
         timezone: Timezone,
     ) -> (Vec<PathBuf>, usize) {
         let (files, errors) = self.find_files();
-        let files = if self.cache_policy() == cache::CachePolicy::Watermark {
-            files
-        } else {
+        let files = if self.prune_by_file_dates() {
             cache::prune_discovered_files(files, filter, timezone)
+        } else {
+            files
         };
         (files, errors)
     }
