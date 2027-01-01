@@ -1,5 +1,6 @@
 //! Core module - shared types and logic for all data sources
 
+mod advisor;
 mod aggregator;
 #[cfg(test)]
 mod aggregator_endpoint_tests;
@@ -12,6 +13,7 @@ mod tool_aggregator;
 mod tool_types;
 mod types;
 
+pub(crate) use advisor::{AdvisorUsage, model_entries, model_entries_for};
 pub(crate) use aggregator::{
     aggregate_blocks, aggregate_by_endpoint, aggregate_daily, aggregate_projects,
     aggregate_sessions, aggregate_sessions_map, format_project_name, merge_day_stats,

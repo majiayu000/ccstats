@@ -15,7 +15,7 @@ use crate::utils::{Timezone, epoch_millis};
 pub(crate) fn aggregate_daily(entries: Vec<RawEntry>) -> HashMap<String, DayStats> {
     let mut day_stats: HashMap<String, DayStats> = HashMap::new();
 
-    for entry in entries {
+    for entry in super::model_entries(entries) {
         let stats = entry.to_stats();
         let day = day_stats.entry(entry.date_str).or_default();
         day.add_stats(entry.model, &stats);
@@ -28,7 +28,7 @@ pub(crate) fn aggregate_daily(entries: Vec<RawEntry>) -> HashMap<String, DayStat
 /// Returns present endpoints in canonical order (native, proxy, unknown).
 pub(crate) fn aggregate_by_endpoint(entries: Vec<RawEntry>) -> Vec<EndpointStats> {
     let mut map: HashMap<Endpoint, EndpointStats> = HashMap::new();
-    for entry in entries {
+    for entry in super::model_entries(entries) {
         let stats = entry.to_stats();
         let acc = map.entry(entry.endpoint).or_default();
         acc.endpoint = entry.endpoint;
@@ -139,7 +139,7 @@ pub(crate) fn aggregate_sessions(entries: Vec<RawEntry>) -> Vec<SessionStats> {
 pub(crate) fn aggregate_sessions_map(entries: Vec<RawEntry>) -> HashMap<String, SessionStats> {
     let mut sessions: HashMap<String, SessionAccumulator> = HashMap::with_capacity(entries.len());
 
-    for mut entry in entries {
+    for mut entry in super::model_entries(entries) {
         let session_key = if entry.session_key.is_empty() {
             entry.session_id.clone()
         } else {
@@ -265,9 +265,9 @@ pub(crate) fn select_active_block(
 ///
 /// Labels convert the floored UTC start/end independently in `timezone`.
 /// Not an official Anthropic billing reset.
-pub(crate) fn aggregate_blocks(mut entries: Vec<RawEntry>, timezone: Timezone) -> Vec<BlockStats> {
+pub(crate) fn aggregate_blocks(entries: Vec<RawEntry>, timezone: Timezone) -> Vec<BlockStats> {
+    let mut entries = super::model_entries(entries);
     entries.sort_by_key(|entry| entry.timestamp_ms);
-
     let mut blocks = Vec::new();
     let mut current: Option<(i64, i64)> = None; // start_ms, last_ms
     let mut stats = Stats::default();

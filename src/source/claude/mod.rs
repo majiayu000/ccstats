@@ -2,6 +2,7 @@
 //!
 //! Parses JSONL logs from ~/.claude/projects/ directory.
 
+mod advisor;
 mod config;
 mod gateway;
 mod parser;
