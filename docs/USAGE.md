@@ -74,6 +74,40 @@ and model names can still be sensitive. The separate opt-in
 See the [privacy and network boundary](PRIVACY.md), including the distinction
 between offline local sources and Cursor's API-backed source.
 
+### How do I reprice Codex usage without counting cached input twice?
+
+Use `--breakdown` to keep model IDs. With `jq` installed, this writes only
+the model and token counts for each model on each day. The parent day totals already
+include those rows, so leave them out.
+
+```sh
+ccstats daily --source codex --offline --no-cost --timezone UTC \
+  --since 20260901 --until 20260907 --breakdown --json \
+  --jq '[.[].breakdown[] | {
+    model, input: .input_tokens, cache_read: .cache_read_tokens,
+    cache_write: .cache_creation_tokens,
+    output: (.output_tokens + .reasoning_tokens), total_tokens
+  }]' > codex-tokens.json
+```
+
+In this report, `input_tokens` already excludes cache reads and writes.
+Codex reasoning is separate from `output_tokens`, so add it once for a
+calculator that expects all output together. Check that input, both cache
+counts and output sum to `total_tokens` in each row.
+
+For an offline comparison of API list prices with Cheaper Inference rates,
+run the [Reduce AI Costs](https://github.com/cheaper-inference/reduce-ai-costs)
+CLI in a directory containing only the export and a
+[local price catalog](https://github.com/cheaper-inference/reduce-ai-costs/blob/v1.4.0/skills/reduce-ai-costs/references/usage.md).
+
+```sh
+reduce-ai-costs --usage codex-tokens.json --catalog catalog.json --days 7
+```
+
+This projects seven complete days to 30 days. Check coverage for missing
+models or rates before using the estimate. It does not measure subscription
+charges or quota.
+
 [All commands and flags](../README.md#usage) ·
 [Rust SDK and local HTTP API](api.md) ·
 [Report a reproducible issue](../CONTRIBUTING.md#reporting-issues)
