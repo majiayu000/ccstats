@@ -15,6 +15,8 @@ use crate::utils::Timezone;
 
 use super::opencode_fork::{read_session_creation_times, reconcile_fork_copies};
 
+mod query;
+
 const OPENCODE_DB_ENV: &str = "OPENCODE_DB";
 const MIMOCODE_DB_ENV: &str = "MIMOCODE_DB";
 const MIMOCODE_HOME_ENV: &str = "MIMOCODE_HOME";
@@ -439,22 +441,9 @@ fn read_table(
     timezone: Timezone,
     profile: ParseProfile,
 ) -> bool {
-    let (table, query) = match schema {
-        MessageSchema::V1 => (
-            "message",
-            "SELECT m.id, m.session_id, m.data, NULLIF(s.directory, '')
-             FROM message m
-             LEFT JOIN session s ON s.id = m.session_id
-             WHERE json_valid(m.data)
-               AND json_extract(m.data, '$.role') = 'assistant'",
-        ),
-        MessageSchema::V2 => (
-            "session_message",
-            "SELECT sm.id, sm.session_id, sm.data, NULLIF(s.directory, '')
-             FROM session_message sm
-             LEFT JOIN session s ON s.id = sm.session_id
-             WHERE sm.type = 'assistant'",
-        ),
+    let table = match schema {
+        MessageSchema::V1 => "message",
+        MessageSchema::V2 => "session_message",
     };
 
     match table_exists(connection, table) {
@@ -472,11 +461,22 @@ fn read_table(
         Ok(true) => {}
     }
 
+    let query = match query::select(connection, schema, profile) {
+        Ok(query) => query,
+        Err(error) => {
+            output.errors += 1;
+            if debug {
+                eprintln!("Failed to inspect {} session_v2: {error}", path.display());
+            }
+            return true;
+        }
+    };
+
     if matches!(schema, MessageSchema::V1) {
         report_invalid_v1_json(connection, output, debug, path);
     }
 
-    let mut statement = match connection.prepare(query) {
+    let mut statement = match connection.prepare(&query) {
         Ok(statement) => statement,
         Err(error) => {
             output.errors += 1;
