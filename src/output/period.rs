@@ -1,40 +1,72 @@
+use clap::ValueEnum;
 use jiff::civil::Date;
 use std::collections::HashMap;
 
 use crate::consts::DATE_FORMAT;
 use crate::core::DayStats;
 
+/// Civil weekday that anchors a weekly report (not a provider quota window).
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
+pub(crate) enum WeekStart {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl WeekStart {
+    fn monday_offset(self) -> i64 {
+        match self {
+            Self::Monday => 0,
+            Self::Tuesday => 1,
+            Self::Wednesday => 2,
+            Self::Thursday => 3,
+            Self::Friday => 4,
+            Self::Saturday => 5,
+            Self::Sunday => 6,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Period {
     Day,
-    Week,
+    Week(WeekStart),
     Month,
 }
 
 impl Period {
+    pub(crate) const ISO_WEEK: Self = Self::Week(WeekStart::Monday);
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             Period::Day => "date",
-            Period::Week => "week",
+            Period::Week(_) => "week",
             Period::Month => "month",
         }
     }
 }
 
-fn week_start(date_str: &str) -> String {
+fn week_start(date_str: &str, start: WeekStart) -> String {
     if let Ok(date) = Date::strptime(DATE_FORMAT, date_str) {
-        let weekday = date.weekday().to_monday_zero_offset();
-        let monday = date - jiff::SignedDuration::from_hours(24 * (i64::from(weekday)));
-        monday.strftime(DATE_FORMAT).to_string()
-    } else {
-        date_str.to_string()
+        let weekday = i64::from(date.weekday().to_monday_zero_offset());
+        let offset = (weekday - start.monday_offset()).rem_euclid(7);
+        // DayStats keys are already civil dates in the requested timezone.
+        // Subtract civil days, never shift UTC timestamps across DST.
+        if let Ok(first) = date.checked_sub(jiff::SignedDuration::from_hours(24 * offset)) {
+            return first.strftime(DATE_FORMAT).to_string();
+        }
     }
+    date_str.to_string()
 }
 
 pub(crate) fn period_key(date: &str, period: Period) -> String {
     match period {
         Period::Day => date.to_string(),
-        Period::Week => week_start(date),
+        Period::Week(start) => week_start(date, start),
         Period::Month => date.get(0..7).unwrap_or(date).to_string(),
     }
 }
@@ -146,22 +178,22 @@ mod tests {
     #[test]
     fn week_start_returns_monday() {
         // 2025-01-08 is a Wednesday
-        assert_eq!(week_start("2025-01-08"), "2025-01-06");
+        assert_eq!(week_start("2025-01-08", WeekStart::Monday), "2025-01-06");
         // 2025-01-06 is already Monday
-        assert_eq!(week_start("2025-01-06"), "2025-01-06");
+        assert_eq!(week_start("2025-01-06", WeekStart::Monday), "2025-01-06");
         // 2025-01-12 is Sunday
-        assert_eq!(week_start("2025-01-12"), "2025-01-06");
+        assert_eq!(week_start("2025-01-12", WeekStart::Monday), "2025-01-06");
     }
 
     #[test]
     fn week_start_cross_year_boundary() {
         // 2025-01-01 is Wednesday, Monday is 2024-12-30
-        assert_eq!(week_start("2025-01-01"), "2024-12-30");
+        assert_eq!(week_start("2025-01-01", WeekStart::Monday), "2024-12-30");
     }
 
     #[test]
     fn week_start_invalid_date_returns_input() {
-        assert_eq!(week_start("not-a-date"), "not-a-date");
+        assert_eq!(week_start("not-a-date", WeekStart::Monday), "not-a-date");
     }
 
     #[test]
@@ -171,7 +203,7 @@ mod tests {
 
     #[test]
     fn period_key_week_returns_monday() {
-        assert_eq!(period_key("2025-01-08", Period::Week), "2025-01-06");
+        assert_eq!(period_key("2025-01-08", Period::ISO_WEEK), "2025-01-06");
     }
 
     #[test]
@@ -186,7 +218,7 @@ mod tests {
         day_stats.insert("2025-01-06".to_string(), make_day_stats(&[("sonnet", 100)]));
         day_stats.insert("2025-01-08".to_string(), make_day_stats(&[("sonnet", 200)]));
 
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert_eq!(result.len(), 1);
         let week = &result["2025-01-06"];
         assert_eq!(week.stats.input_tokens, 300);
@@ -214,7 +246,7 @@ mod tests {
             make_day_stats(&[("sonnet", 50), ("opus", 200)]),
         );
 
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         let week = &result["2025-01-06"];
         assert_eq!(week.models.len(), 2);
         assert_eq!(week.models["sonnet"].input_tokens, 150);
@@ -224,21 +256,21 @@ mod tests {
     #[test]
     fn aggregate_empty_input() {
         let day_stats = HashMap::new();
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert!(result.is_empty());
     }
 
     #[test]
     fn week_start_cross_month_boundary() {
         // 2025-01-27 is Monday, 2025-02-02 is Sunday — same week
-        assert_eq!(week_start("2025-02-02"), "2025-01-27");
-        assert_eq!(week_start("2025-01-31"), "2025-01-27");
+        assert_eq!(week_start("2025-02-02", WeekStart::Monday), "2025-01-27");
+        assert_eq!(week_start("2025-01-31", WeekStart::Monday), "2025-01-27");
     }
 
     #[test]
     fn week_start_leap_year_feb29() {
         // 2024-02-29 is Thursday, Monday is 2024-02-26
-        assert_eq!(week_start("2024-02-29"), "2024-02-26");
+        assert_eq!(week_start("2024-02-29", WeekStart::Monday), "2024-02-26");
     }
 
     #[test]
@@ -248,7 +280,7 @@ mod tests {
         day_stats.insert("2025-01-27".to_string(), make_day_stats(&[("sonnet", 100)]));
         day_stats.insert("2025-02-01".to_string(), make_day_stats(&[("sonnet", 200)]));
 
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert_eq!(result.len(), 1);
         assert_eq!(result["2025-01-27"].stats.input_tokens, 300);
     }
@@ -260,7 +292,7 @@ mod tests {
         day_stats.insert("2024-12-30".to_string(), make_day_stats(&[("opus", 400)]));
         day_stats.insert("2025-01-01".to_string(), make_day_stats(&[("opus", 100)]));
 
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert_eq!(result.len(), 1);
         assert_eq!(result["2024-12-30"].stats.input_tokens, 500);
     }
@@ -273,7 +305,7 @@ mod tests {
         // Week 2: Jan 13 (Mon)
         day_stats.insert("2025-01-13".to_string(), make_day_stats(&[("sonnet", 200)]));
 
-        let result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert_eq!(result.len(), 2);
         assert_eq!(result["2025-01-06"].stats.input_tokens, 100);
         assert_eq!(result["2025-01-13"].stats.input_tokens, 200);
@@ -297,7 +329,7 @@ mod tests {
         let mut day_stats = HashMap::new();
         day_stats.insert("2025-06-15".to_string(), make_day_stats(&[("opus", 1000)]));
 
-        let week_result = aggregate_day_stats_by_period(&day_stats, Period::Week);
+        let week_result = aggregate_day_stats_by_period(&day_stats, Period::ISO_WEEK);
         assert_eq!(week_result.len(), 1);
         // 2025-06-15 is Sunday, Monday is 2025-06-09
         assert_eq!(week_result["2025-06-09"].stats.input_tokens, 1000);

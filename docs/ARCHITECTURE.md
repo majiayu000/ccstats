@@ -459,5 +459,5 @@ rows do not carry Grok provider reports or Codex origin scope.
 
 These share English words but are different concepts. Decided in issue [#136](https://github.com/majiayu000/ccstats/issues/136): keep current behavior; no `--current` flag.
 
-- **CLI `weekly` / `monthly`** are aggregation grains. They group already-filtered history by ISO week (Monday start) or calendar month. Only `today` / `statusline` apply a today date filter. Bound dates with `--since` / `--until`.
+- **CLI `weekly` / `monthly`** are aggregation grains. They group already-filtered civil dates in the selected timezone by week (Monday start by default) or calendar month. For `weekly`, `--start-of-week` accepts `monday`, `tuesday`, `wednesday`, `thursday`, `friday`, `saturday`, or `sunday` without changing the filtered date range. Only `today` / `statusline` apply a today date filter. Bound dates with `--since` / `--until`.
 - **SDK `UsageRange::ThisWeek` / `ThisMonth`** are current-period date ranges in the selected timezone: Monday–today and month-start–today.

@@ -364,7 +364,7 @@ fn breakdown_csv_weekly_aggregation() {
     let db = PricingDb::default();
     let csv = output_period_csv(
         &day_stats,
-        Period::Week,
+        Period::ISO_WEEK,
         &db,
         SortOrder::Asc,
         true,

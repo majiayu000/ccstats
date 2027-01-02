@@ -51,6 +51,8 @@ ccstats mcp --offline
 ```
 
 `weekly` 和 `monthly` 是对选定历史范围分组，不会自动限定“本周/本月”。
+周报默认从星期一开始；可用 `--start-of-week sunday`（支持星期一至星期日）
+选择所用时区的自然周起始日，只改变分组和起始日期标签，不改变筛选日期或额度重置窗口。
 `--json` 导出结构化结果；一般报告支持 `--csv`，诊断只支持文字和 JSON。
 `--timezone Asia/Shanghai` 控制本地日期窗口。`--no-cache` 强制重读日志。
 

@@ -263,7 +263,7 @@ mod tests {
     #[test]
     fn period_label_mapping() {
         assert_eq!(Period::Day.label(), "date");
-        assert_eq!(Period::Week.label(), "week");
+        assert_eq!(Period::ISO_WEEK.label(), "week");
         assert_eq!(Period::Month.label(), "month");
     }
 
@@ -403,7 +403,7 @@ mod tests {
         let db = PricingDb::default();
         let json_str = output_period_json(
             &day_stats,
-            Period::Week,
+            Period::ISO_WEEK,
             &db,
             SortOrder::Asc,
             false,

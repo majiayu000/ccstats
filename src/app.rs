@@ -572,7 +572,7 @@ fn handle_period(
 ) {
     let period = match command {
         SourceCommand::Daily | SourceCommand::Today => Period::Day,
-        SourceCommand::Weekly => Period::Week,
+        SourceCommand::Weekly => ctx.cli.weekly_period(),
         SourceCommand::Monthly => Period::Month,
         _ => return,
     };
@@ -688,7 +688,7 @@ fn load_all_daily(ctx: &CommandContext<'_>, quiet: bool) -> (LoadResult, Capabil
 fn handle_all_period(command: SourceCommand, ctx: &CommandContext<'_>) {
     let period = match command {
         SourceCommand::Daily | SourceCommand::Today => Period::Day,
-        SourceCommand::Weekly => Period::Week,
+        SourceCommand::Weekly => ctx.cli.weekly_period(),
         SourceCommand::Monthly => Period::Month,
         _ => return,
     };

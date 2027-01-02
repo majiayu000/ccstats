@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 use clap::{Parser, ValueEnum};
 
 use crate::config::{Config, ConfigColorMode, ConfigCostMode, ConfigSortOrder};
-use crate::output::OutputFormat;
+use crate::output::{OutputFormat, Period, WeekStart};
 use crate::quota::CostSource;
 use crate::source::CodexScope;
 
@@ -60,6 +60,10 @@ pub(crate) struct Cli {
     /// Filter until date (YYYYMMDD or YYYY-MM-DD)
     #[arg(short, long, global = true)]
     pub(crate) until: Option<String>,
+
+    /// First day of weekly reports (default: Monday)
+    #[arg(long, global = true, value_enum)]
+    pub(crate) start_of_week: Option<WeekStart>,
 
     /// Show per-model breakdown
     #[arg(short, long, global = true)]
@@ -175,6 +179,10 @@ pub(crate) struct Cli {
 }
 
 impl Cli {
+    pub(crate) fn weekly_period(&self) -> Period {
+        self.start_of_week.map_or(Period::ISO_WEEK, Period::Week)
+    }
+
     pub(crate) fn sort_order(&self) -> SortOrder {
         self.order.unwrap_or_default()
     }

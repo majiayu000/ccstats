@@ -107,6 +107,7 @@ workflows have a [verified handover](docs/desktop-handover.md). Packaging notes:
 ccstats today
 ccstats daily --since 20260901 --until 20260915
 ccstats weekly --source all
+ccstats weekly --source all --start-of-week sunday
 ccstats monthly --source all --no-cache
 ccstats statusline                 # tmux / Claude Code status line
 ccstats limits                     # Codex + Claude (+ Cursor when available)
@@ -139,6 +140,10 @@ Claude Code hook that warns when a window is hot: [docs/mcp.md](docs/mcp.md).
 
 `weekly` / `monthly` group already-filtered history. They do not default to
 "this week". Bound dates with `--since` / `--until`.
+Weekly reports start on Monday by default. Use `--start-of-week sunday` (or any
+weekday, Monday through Sunday) to choose another civil week boundary in the
+selected timezone. This changes grouping and the week-start date labels, not
+the selected date range or quota reset windows.
 
 Config file (first existing path wins): `~/.config/ccstats/config.toml`, the
 platform config dir, or `~/.ccstats.toml`. CLI flags override the file.

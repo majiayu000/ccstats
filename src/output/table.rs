@@ -92,7 +92,7 @@ fn period_config(period: Period) -> PeriodConfig {
             title: "Token Usage",
             show_calls: true,
         },
-        Period::Week => PeriodConfig {
+        Period::Week(_) => PeriodConfig {
             label: "Week",
             title: "Weekly Token Usage",
             show_calls: false,

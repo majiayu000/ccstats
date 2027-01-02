@@ -174,6 +174,13 @@ fn validate_date_range(since: Option<Date>, until: Option<Date>) {
     }
 }
 
+fn validate_week_start(cli: &Cli, source_cmd: SourceCommand) {
+    if cli.start_of_week.is_some() && source_cmd != SourceCommand::Weekly {
+        eprintln!("Error: --start-of-week only supports the weekly command");
+        std::process::exit(1);
+    }
+}
+
 fn validate_monthly_budget(cli: &Cli, source_cmd: SourceCommand) {
     let Some(monthly_budget) = cli.monthly_budget else {
         return;
@@ -381,14 +388,15 @@ fn dispatch_command(source_name: &str, source_cmd: SourceCommand, context: &Comm
 /// so they receive structured data instead of rendered CLI output.
 pub fn run_cli() {
     let raw_cli = Cli::parse();
+    let parsed_command = parse_command(raw_cli.command.as_ref());
+    let source_cmd = parsed_command.command;
+    validate_week_start(&raw_cli, source_cmd);
     if let Some(Commands::Login { target }) = &raw_cli.command {
         crate::login_cmd::handle_login(target);
         return;
     }
     let cli_timezone_was_set = raw_cli.timezone.is_some();
     let cli_currency_was_set = raw_cli.currency.is_some();
-    let parsed_command = parse_command(raw_cli.command.as_ref());
-    let source_cmd = parsed_command.command;
     let is_statusline = source_cmd.is_statusline();
 
     let config = load_config(is_statusline);
