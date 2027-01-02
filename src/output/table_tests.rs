@@ -70,7 +70,7 @@ fn header_compact_daily_with_cost() {
 
 #[test]
 fn header_compact_weekly_no_calls() {
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     let opts = TokenTableOptions {
         compact: true,
         show_cost: false,
@@ -133,7 +133,7 @@ fn header_includes_cache_hit_when_source_does_not_support_cache_reads() {
 
 #[test]
 fn header_standard_weekly_minimal() {
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     let opts = default_opts();
     let h = build_header(&cfg, false, &opts);
     assert_eq!(h.len(), 7);
@@ -168,7 +168,7 @@ fn period_config_day() {
 
 #[test]
 fn period_config_week() {
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     assert_eq!(cfg.label, "Week");
     assert!(!cfg.show_calls);
 }
@@ -314,7 +314,7 @@ fn add_total_row_compact_mode() {
 #[test]
 fn add_total_row_compact_no_cost_no_calls() {
     let mut table = create_styled_table();
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     let opts = TokenTableOptions {
         compact: true,
         show_cost: false,
@@ -332,7 +332,7 @@ fn add_total_row_compact_no_cost_no_calls() {
 #[test]
 fn add_compact_rows_weekly_no_calls() {
     let mut table = create_styled_table();
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     let opts = TokenTableOptions {
         compact: true,
         show_cost: false,
@@ -374,7 +374,7 @@ fn add_total_row_breakdown_mode_omits_total_column() {
 #[test]
 fn add_total_row_standard_mode() {
     let mut table = create_styled_table();
-    let cfg = period_config(Period::Week);
+    let cfg = period_config(Period::ISO_WEEK);
     let opts = TokenTableOptions {
         show_cost: true,
         show_reasoning: true,

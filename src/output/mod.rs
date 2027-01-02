@@ -46,7 +46,7 @@ pub(crate) use limits::{
     LimitsTableOptions, LimitsView, NO_ACTIVE_CLAUDE_WINDOW, format_pace, format_runs_out,
     output_limits_csv, output_limits_json, print_limits_table,
 };
-pub(crate) use period::{Period, aggregate_day_stats_by_period, period_key};
+pub(crate) use period::{Period, WeekStart, aggregate_day_stats_by_period, period_key};
 pub(crate) use project::{ProjectTableOptions, output_project_json, print_project_table};
 pub(crate) use quota::{
     QuotaValueEstimate, output_quota_csv, output_quota_json, print_quota_table,
